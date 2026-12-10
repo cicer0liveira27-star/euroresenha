@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { adminEmails } from '../config/env.js';
+import { adminEmails, env } from '../config/env.js';
 import { User } from '../models/index.js';
 import { ah, parse } from '../middleware/errors.js';
 import { requireAuth, signToken } from '../middleware/auth.js';
@@ -15,7 +15,7 @@ r.post('/register', ah(async (req, res) => {
   const email = body.email.toLowerCase();
   if (await User.exists({ email })) return res.status(409).json({ error: 'E-mail já cadastrado.' });
   const isFirst = (await User.estimatedDocumentCount()) === 0;
-  const role = adminEmails.includes(email) || (isFirst && adminEmails.length === 0) ? 'admin' : 'user';
+  const role = adminEmails.includes(email) || (isFirst && adminEmails.length === 0 && env.NODE_ENV !== 'production') ? 'admin' : 'user';
   const user = await User.create({ name: body.name, email, passwordHash: await bcrypt.hash(body.password, 12), role });
   const u = { id: String(user._id), name: user.name, role: user.role as 'user' | 'admin' };
   res.status(201).json({ token: signToken(u), user: { ...u, email } });

@@ -14,7 +14,15 @@ export type SyncOperation = 'calendario' | 'partidas-estatisticas' | 'estatistic
 type Trigger = 'manual' | 'automatico';
 
 let running: string | null = null;
-export const currentSync = () => running;
+const LOCK_MS = 6 * 60 * 1000;
+
+/** Sincronização em andamento (nesta instância ou em outra, via banco). Logs 'rodando' antigos expiram. */
+export async function currentSync(): Promise<string | null> {
+  if (running) return running;
+  await SyncLog.updateMany({ status: 'rodando', createdAt: { $lt: new Date(Date.now() - LOCK_MS) } }, { $set: { status: 'erro', message: 'Interrompida (tempo limite).', finishedAt: new Date() } });
+  const live = await SyncLog.findOne({ status: 'rodando' }).sort({ createdAt: -1 }).lean();
+  return live ? String(live.operation) : null;
+}
 
 class Run {
   log!: InstanceType<typeof SyncLog>;
@@ -41,7 +49,8 @@ class Run {
 }
 
 async function guarded<T>(name: string, fn: () => Promise<T>): Promise<T> {
-  if (running) throw new Error(`Já existe uma sincronização em andamento (${running}). Aguarde terminar.`);
+  const busy = await currentSync();
+  if (busy) throw new Error(`Já existe uma sincronização em andamento (${busy}). Aguarde terminar.`);
   running = name;
   try {
     return await fn();
@@ -337,9 +346,10 @@ export async function runDailyBudget(trigger: Trigger = 'automatico') {
     const left = () => usageToday('highlightly').then((u) => limit - u);
     const reserveForProfiles = Math.floor(limit * 0.2);
     const forStats = Math.max(0, (await left()) - reserveForProfiles);
-    if (forStats >= 2) await safe(() => syncMatchStats(trigger, Math.floor(forStats / 2)));
+    const cap = process.env.VERCEL ? 35 : Infinity; // cabe nos 300 s de uma função
+    if (forStats >= 2) await safe(() => syncMatchStats(trigger, Math.min(cap, Math.floor(forStats / 2))));
     const rest = await left();
-    if (rest > 0) await safe(() => syncProfiles(trigger, rest));
+    if (rest > 0) await safe(() => syncProfiles(trigger, Math.min(process.env.VERCEL ? 25 : rest, rest)));
   }
   return results;
 }

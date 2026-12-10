@@ -64,6 +64,15 @@ Depois disso, tudo roda sozinho (`AUTO_SYNC=true`): calendário a cada 3 horas, 
 
 ---
 
+## Link público (Vercel)
+
+O projeto está ligado à Vercel: **cada push na `main` publica sozinho**.
+- Endereço: **https://euroresenha.vercel.app**
+- Banco: MongoDB Atlas (`MONGODB_URI`). Na Vercel não existe banco embutido.
+- Chaves e segredos ficam em **Vercel → Project → Settings → Environment Variables**, nunca no código.
+- Rotina diária automática: Vercel Cron em `/api/cron/daily` (06:10 UTC = 03:10 em Brasília). O fechamento e a pontuação das rodadas também rodam conforme o site recebe visitas.
+- No MongoDB Atlas, em **Network Access**, libere `0.0.0.0/0` (a Vercel não tem IP fixo no plano grátis).
+
 ## Comandos
 
 | Comando | O que faz |

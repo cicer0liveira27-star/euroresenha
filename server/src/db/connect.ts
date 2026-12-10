@@ -10,7 +10,9 @@ let embedded: { stop: () => Promise<boolean> } | null = null;
  * dados em ./data/db (persistem entre reinícios) — assim basta colar as chaves.
  */
 export async function connectDb(uriOverride?: string) {
+  if (mongoose.connection.readyState === 1) return;
   let uri = uriOverride ?? env.MONGODB_URI;
+  if (!uri && process.env.VERCEL) throw new Error('MONGODB_URI não configurado nas variáveis de ambiente da Vercel.');
   if (!uri) {
     // se o servidor já estiver rodando com o banco embutido, reaproveita
     try {
@@ -30,7 +32,7 @@ export async function connectDb(uriOverride?: string) {
     uri = server.getUri('euroresenha');
     console.log(`[db] MongoDB embutido em ${dbPath}`);
   }
-  await mongoose.connect(uri);
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
   console.log('[db] conectado');
 }
 

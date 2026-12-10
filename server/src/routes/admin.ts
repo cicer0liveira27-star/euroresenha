@@ -11,6 +11,7 @@ import { rescoreAll } from '../services/players.js';
 import { processRodadas, rebuildRodadas, scoreRodada } from '../services/rodadas.js';
 import { currentSync, runDailyBudget, syncCalendar, syncMatchStats, syncProfiles, syncStatsMatches } from '../services/sync.js';
 import { GameError } from '../services/fantasy.js';
+import { background } from '../utils/background.js';
 
 const r = Router();
 r.use(requireAdmin);
@@ -48,7 +49,7 @@ r.get('/status', ah(async (_req, res) => {
     })),
   );
   res.json({
-    running: currentSync(),
+    running: await currentSync(),
     providers: {
       footballData: { configured: !!env.FOOTBALL_DATA_API_KEY, perMinute: env.FOOTBALL_DATA_PER_MINUTE, runs: fdLogs },
       highlightly: { configured: !!env.HIGHLIGHTLY_API_KEY, usedToday: hlUsed, dailyLimit: env.HIGHLIGHTLY_DAILY_LIMIT, baseUrl: env.HIGHLIGHTLY_BASE_URL },
@@ -75,10 +76,11 @@ const ops = {
 r.post('/sync/:op', ah(async (req, res) => {
   const op = req.params.op as keyof typeof ops;
   if (!ops[op]) throw new GameError('Operação desconhecida.');
-  if (currentSync()) throw new GameError(`Já existe uma sincronização em andamento (${currentSync()}).`, 409);
+  const busy = await currentSync();
+  if (busy) throw new GameError(`Já existe uma sincronização em andamento (${busy}).`, 409);
   const n = req.body?.max ? Math.min(200, Math.max(1, Number(req.body.max))) : undefined;
   // roda em segundo plano; o andamento aparece nos logs
-  ops[op](n).then(processRodadas).catch((e) => console.error('[sync]', e));
+  background(ops[op](n).then(() => processRodadas()));
   res.status(202).json({ started: op });
 }));
 
@@ -93,9 +95,9 @@ const ruleSchema = z.object({
   key: z.string(),
   label: z.string(),
   points: z.number().min(-50).max(50),
-  byPosition: z.record(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().min(-50).max(50)).optional(),
+  byPosition: z.partialRecord(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().min(-50).max(50)).optional(),
   per: z.number().int().min(1).max(20).optional(),
-  threshold: z.record(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().int().min(1).max(100)).optional(),
+  threshold: z.partialRecord(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().int().min(1).max(100)).optional(),
   enabled: z.boolean(),
   note: z.string().optional(),
 });
