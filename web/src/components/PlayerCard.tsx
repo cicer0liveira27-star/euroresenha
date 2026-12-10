@@ -10,9 +10,9 @@ export interface PlayerLite {
 
 export function PlayerCard({ p, action }: { p: PlayerLite; action?: React.ReactNode }) {
   return (
-    <div className="card group flex flex-col overflow-hidden transition hover:border-flood/30">
+    <div className="card group flex flex-col overflow-hidden transition duration-200 hover:-translate-y-0.5 hover:border-flood/30 hover:shadow-[0_12px_32px_-16px_rgba(217,255,74,0.25)] motion-reduce:hover:translate-y-0">
       <div className="relative flex items-center gap-3 p-3">
-        <Img src={p.photo} alt={p.name} className="h-14 w-14 shrink-0 rounded-xl" />
+        <Img src={p.photo} alt={p.name} className="h-14 w-14 shrink-0 rounded-xl ring-1 ring-white/10" />
         <div className="min-w-0 flex-1">
           <Link to={`/jogador/${p._id}`} className="block truncate font-semibold hover:text-flood">{p.name}</Link>
           <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-mute">

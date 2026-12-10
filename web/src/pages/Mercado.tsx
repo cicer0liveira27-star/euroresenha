@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { RotateCcw, Search } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApi, useToast } from '../lib/hooks';
 import { cr, LEAGUE_NAME, POS_LABEL, STATUS_LABEL } from '../lib/format';
@@ -31,7 +32,7 @@ export default function Mercado() {
     <div>
       <Section title="Mercado de jogadores" kicker={mine?.team ? `Saldo ${cr(mine.team.budget)} · ${mine.team.squad.length} no elenco` : 'Crie seu time para contratar'}>
         <div className="card mb-5 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
-          <div className="sm:col-span-2"><label className="label">Nome</label><input className="input" placeholder="Buscar jogador…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <div className="sm:col-span-2"><label className="label">Nome</label><div className="relative"><Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mute" /><input className="input pl-9" placeholder="Buscar jogador…" value={q} onChange={(e) => setQ(e.target.value)} /></div></div>
           <div><label className="label">Liga</label><select className="input" value={f.league} onChange={(e) => setF({ ...f, league: e.target.value, club: '', page: 1 })}><option value="">Todas</option>{Object.entries(LEAGUE_NAME).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           <div><label className="label">Clube</label><select className="input" value={f.club} onChange={set('club')}><option value="">Todos</option>{(clubs ?? []).map((c: any) => <option key={c._id} value={c._id}>{c.name}</option>)}</select></div>
           <div><label className="label">Posição</label><select className="input" value={f.position} onChange={set('position')}><option value="">Todas</option>{Object.entries(POS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
@@ -44,10 +45,10 @@ export default function Mercado() {
           <div><label className="label">Ordenar</label><select className="input" value={f.sort} onChange={set('sort')}>
             <option value="-points">Mais pontos</option><option value="-avg">Maior média</option><option value="-price">Mais caros</option><option value="price">Mais baratos</option><option value="name">Nome</option>
           </select></div>
-          <div className="flex items-end"><button className="btn-ghost w-full" onClick={() => { setF(initial); setQ(''); }}>Limpar</button></div>
+          <div className="flex items-end"><button className="btn-ghost w-full" onClick={() => { setF(initial); setQ(''); }}><RotateCcw className="h-4 w-4" />Limpar</button></div>
         </div>
         {error ? <ErrorBox error={error} /> : loading && !data ? <Loading /> : !data?.items.length ? (
-          <Empty title="Nenhum jogador encontrado">Ajuste os filtros. Se a base estiver vazia, o admin precisa sincronizar as estatísticas.</Empty>
+          <Empty title="Nenhum jogador encontrado" icon={Search}>Ajuste os filtros. Se a base estiver vazia, o admin precisa sincronizar as estatísticas.</Empty>
         ) : (
           <>
             <div className="mb-3 text-xs text-mute">{data.total.toLocaleString('pt-BR')} jogadores</div>
