@@ -1,0 +1,169 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { SEASON_LABEL, env } from '../config/env.js';
+import { LEAGUES, LEAGUE_KEYS } from '../config/leagues.js';
+import { Club, Match, Player, PlayerMatchStat, Rodada, SyncLog } from '../models/index.js';
+import { ah, parse } from '../middleware/errors.js';
+import { currentRodada, isMarketOpen, nextOpenRodada } from '../services/rodadas.js';
+import { getGameConfig } from '../services/gameConfig.js';
+import { stripAccents } from '../utils/names.js';
+
+const r = Router();
+
+r.get('/meta', ah(async (_req, res) => {
+  const [lastCal, lastStats, rodada, next, open, counts] = await Promise.all([
+    SyncLog.findOne({ operation: 'calendario', status: { $in: ['ok', 'parcial'] } }).sort({ createdAt: -1 }).lean(),
+    SyncLog.findOne({ operation: 'estatisticas', status: { $in: ['ok', 'parcial'] } }).sort({ createdAt: -1 }).lean(),
+    currentRodada(),
+    nextOpenRodada(),
+    isMarketOpen(),
+    Promise.all([Player.countDocuments({ active: true }), Club.countDocuments({ active: true }), Match.countDocuments()]),
+  ]);
+  const cfg = await getGameConfig();
+  res.json({
+    name: 'EuroResenha',
+    season: SEASON_LABEL,
+    leagues: LEAGUES.map(({ key, name, country }) => ({ key, name, country })),
+    marketOpen: open,
+    currentRodada: rodada,
+    nextRodada: next,
+    lastCalendarSync: lastCal?.finishedAt ?? null,
+    lastStatsSync: lastStats?.finishedAt ?? null,
+    counts: { players: counts[0], clubs: counts[1], matches: counts[2] },
+    rules: { initialBudget: cfg.initialBudget, squad: cfg.squad, formations: cfg.formations, captainMultiplier: cfg.captainMultiplier },
+    attribution: ['Football data provided by the Football-Data.org API', 'Dados de jogadores e estatísticas: Highlightly'],
+    providers: { calendar: env.CALENDAR_PROVIDER, stats: env.STATS_PROVIDER },
+  });
+}));
+
+r.get('/clubs', ah(async (req, res) => {
+  const league = typeof req.query.league === 'string' && LEAGUE_KEYS.includes(req.query.league as any) ? req.query.league : undefined;
+  const clubs = await Club.find({ active: true, ...(league ? { leagueKey: league } : {}) }).sort({ name: 1 }).lean();
+  res.json(clubs);
+}));
+
+const playersQuery = z.object({
+  q: z.string().trim().max(60).optional(),
+  club: z.string().regex(/^[a-f0-9]{24}$/).optional(),
+  league: z.enum(LEAGUE_KEYS as [string, ...string[]]).optional(),
+  position: z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']).optional(),
+  nationality: z.string().trim().max(60).optional(),
+  status: z.enum(['ativo', 'lesionado', 'suspenso', 'indisponivel', 'nao_informado']).optional(),
+  minPrice: z.coerce.number().optional(),
+  maxPrice: z.coerce.number().optional(),
+  minPoints: z.coerce.number().optional(),
+  minAvg: z.coerce.number().optional(),
+  sort: z.enum(['price', '-price', 'points', '-points', 'avg', '-avg', 'name']).default('-points'),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+const SORTS: Record<string, Record<string, 1 | -1>> = {
+  price: { price: 1 }, '-price': { price: -1 }, points: { 'seasonStats.points': 1 }, '-points': { 'seasonStats.points': -1 },
+  avg: { 'seasonStats.avgPoints': 1 }, '-avg': { 'seasonStats.avgPoints': -1 }, name: { name: 1 },
+};
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+r.get('/players', ah(async (req, res) => {
+  const q = parse(playersQuery, req.query);
+  const filter: Record<string, unknown> = { active: true, position: { $exists: true } };
+  if (q.q) {
+    const re = new RegExp(escapeRe(stripAccents(q.q).toLowerCase()), 'i');
+    filter.$or = [{ normName: re }, { name: new RegExp(escapeRe(q.q), 'i') }, { fullName: new RegExp(escapeRe(q.q), 'i') }];
+  }
+  if (q.club) filter.club = q.club;
+  if (q.league) filter.leagueKey = q.league;
+  if (q.position) filter.position = q.position;
+  if (q.nationality) filter.nationality = new RegExp(`^${escapeRe(q.nationality)}`, 'i');
+  if (q.status) filter.status = q.status;
+  if (q.minPrice != null || q.maxPrice != null) filter.price = { ...(q.minPrice != null ? { $gte: q.minPrice } : {}), ...(q.maxPrice != null ? { $lte: q.maxPrice } : {}) };
+  if (q.minPoints != null) filter['seasonStats.points'] = { $gte: q.minPoints };
+  if (q.minAvg != null) filter['seasonStats.avgPoints'] = { $gte: q.minAvg };
+  const [items, total] = await Promise.all([
+    Player.find(filter).sort({ ...SORTS[q.sort], _id: 1 }).skip((q.page - 1) * q.limit).limit(q.limit).populate('club', 'name shortName crest leagueKey').lean(),
+    Player.countDocuments(filter),
+  ]);
+  res.json({ items, total, page: q.page, pages: Math.ceil(total / q.limit) });
+}));
+
+r.get('/players/nationalities', ah(async (_req, res) => {
+  const list = await Player.distinct('nationality', { active: true, nationality: { $nin: [null, ''] } });
+  res.json(list.sort());
+}));
+
+r.get('/players/:id', ah(async (req, res) => {
+  if (!/^[a-f0-9]{24}$/.test(req.params.id)) return res.status(400).json({ error: 'id inválido' });
+  const player = await Player.findById(req.params.id).populate('club').lean();
+  if (!player) return res.status(404).json({ error: 'Jogador não encontrado.' });
+  const history = await PlayerMatchStat.find({ player: player._id })
+    .sort({ kickoff: -1 })
+    .limit(60)
+    .populate({ path: 'match', select: 'kickoff leagueKey matchday score home away', populate: [{ path: 'home', select: 'name shortName crest' }, { path: 'away', select: 'name shortName crest' }] })
+    .lean();
+  // rodada de cada partida
+  const rodadas = await Rodada.find().select('number start end').lean();
+  const withRodada = history.map((h) => ({ ...h, rodada: rodadas.find((r) => h.kickoff && h.kickoff >= r.start && h.kickoff <= r.end)?.number ?? null }));
+  res.json({ player, history: withRodada });
+}));
+
+const matchesQuery = z.object({
+  league: z.enum(LEAGUE_KEYS as [string, ...string[]]).optional(),
+  status: z.enum(['agendado', 'ao_vivo', 'encerrado', 'adiado', 'cancelado']).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  matchday: z.coerce.number().int().optional(),
+  rodada: z.coerce.number().int().optional(),
+  limit: z.coerce.number().int().min(1).max(400).default(100),
+  order: z.enum(['asc', 'desc']).default('asc'),
+});
+
+r.get('/matches', ah(async (req, res) => {
+  const q = parse(matchesQuery, req.query);
+  const filter: Record<string, unknown> = {};
+  if (q.league) filter.leagueKey = q.league;
+  if (q.status) filter.status = q.status;
+  if (q.matchday) filter.matchday = q.matchday;
+  let from = q.from;
+  let to = q.to;
+  if (q.rodada) {
+    const rd = await Rodada.findOne({ number: q.rodada }).lean();
+    if (rd) {
+      from = rd.start;
+      to = rd.end;
+    }
+  }
+  if (from || to) filter.kickoff = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
+  const items = await Match.find(filter).sort({ kickoff: q.order === 'asc' ? 1 : -1 }).limit(q.limit).populate('home away', 'name shortName crest tla').lean();
+  res.json(items);
+}));
+
+r.get('/matches/:id', ah(async (req, res) => {
+  if (!/^[a-f0-9]{24}$/.test(req.params.id)) return res.status(400).json({ error: 'id inválido' });
+  const match = await Match.findById(req.params.id).populate('home away', 'name shortName crest').lean();
+  if (!match) return res.status(404).json({ error: 'Partida não encontrada.' });
+  const stats = await PlayerMatchStat.find({ match: match._id }).sort({ points: -1 }).populate('player', 'name photo position').lean();
+  res.json({ match, stats });
+}));
+
+r.get('/rodadas', ah(async (_req, res) => {
+  res.json(await Rodada.find().sort({ number: 1 }).lean());
+}));
+
+r.get('/rodadas/:number/destaques', ah(async (req, res) => {
+  const rd = await Rodada.findOne({ number: Number(req.params.number) }).lean();
+  if (!rd) return res.status(404).json({ error: 'Rodada não encontrada.' });
+  const top = await PlayerMatchStat.aggregate([
+    { $match: { kickoff: { $gte: rd.start, $lte: rd.end } } },
+    { $group: { _id: '$player', points: { $sum: '$points' }, games: { $sum: 1 }, goals: { $sum: '$goals' }, assists: { $sum: '$assists' } } },
+    { $sort: { points: -1 } },
+    { $limit: 50 },
+    { $lookup: { from: 'players', localField: '_id', foreignField: '_id', as: 'player' } },
+    { $unwind: '$player' },
+    { $lookup: { from: 'clubs', localField: 'player.club', foreignField: '_id', as: 'club' } },
+    { $unwind: { path: '$club', preserveNullAndEmptyArrays: true } },
+    { $project: { points: 1, games: 1, goals: 1, assists: 1, 'player._id': 1, 'player.name': 1, 'player.photo': 1, 'player.position': 1, 'club.name': 1, 'club.crest': 1 } },
+  ]);
+  res.json({ rodada: rd, top });
+}));
+
+export default r;

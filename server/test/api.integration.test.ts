@@ -1,0 +1,171 @@
+/**
+ * Testes de integração (API + MongoDB). Rodam no seu PC com `npm test`.
+ * Usam o MongoDB embutido do mongodb-memory-server; se ele não puder ser baixado, são pulados.
+ * Os registros criados aqui são FIXTURES DE TESTE, apagados ao fim — nunca vão para produção.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import mongoose from 'mongoose';
+
+let mongo: { getUri: () => string; stop: () => Promise<boolean> } | null = null;
+try {
+  const { MongoMemoryServer } = await import('mongodb-memory-server');
+  mongo = await MongoMemoryServer.create();
+} catch (e) {
+  console.warn('[test] MongoDB embutido indisponível — testes de integração pulados:', (e as Error).message);
+}
+
+process.env.ADMIN_EMAILS = 'admin@teste.dev';
+const { createApp } = await import('../src/app.js');
+const M = await import('../src/models/index.js');
+const { processRodadas } = await import('../src/services/rodadas.js');
+const app = createApp();
+
+describe.skipIf(!mongo)('API EuroResenha (integração)', () => {
+  let token = '';
+  let adminToken = '';
+  const ids: Record<string, string> = {};
+
+  beforeAll(async () => {
+    await mongoose.connect(mongo!.getUri());
+    const club = await M.Club.create({ name: 'Clube Teste A', leagueKey: 'PL', normName: 'teste a' });
+    const club2 = await M.Club.create({ name: 'Clube Teste B', leagueKey: 'PL', normName: 'teste b' });
+    const club3 = await M.Club.create({ name: 'Clube Teste C', leagueKey: 'SA', normName: 'teste c' });
+    const club4 = await M.Club.create({ name: 'Clube Teste D', leagueKey: 'BL1', normName: 'teste d' });
+    const clubs = [club, club2, club3, club4];
+    const mk = (name: string, position: string, i: number) =>
+      M.Player.create({ name, position, club: clubs[i % 4]._id, leagueKey: clubs[i % 4].leagueKey, price: 5, active: true, status: 'ativo', priceSetAt: new Date() });
+    const plan: [string, number][] = [['GOL', 2], ['ZAG', 4], ['LAT', 3], ['MEI', 5], ['ATA', 4]];
+    let i = 0;
+    for (const [pos, n] of plan) for (let k = 0; k < n; k++) ids[`${pos}${k}`] = String((await mk(`${pos} ${k}`, pos, i++))._id);
+    ids.caro = String((await M.Player.create({ name: 'Caro', position: 'ATA', club: club._id, leagueKey: 'PL', price: 99, active: true, priceSetAt: new Date() }))._id);
+    ids.club = String(club._id);
+    // partida e rodada futura (mercado aberto)
+    const kickoff = new Date(Date.now() + 3 * 24 * 3600 * 1000);
+    await M.Match.create({ leagueKey: 'PL', season: 2026, kickoff, home: club._id, away: club2._id, status: 'agendado' });
+  });
+
+  afterAll(async () => {
+    await mongoose.disconnect();
+    await mongo?.stop();
+  });
+
+  it('cadastro valida dados e protege a senha', async () => {
+    const bad = await request(app).post('/api/auth/register').send({ name: 'A', email: 'x', password: '1' });
+    expect(bad.status).toBe(400);
+    const ok = await request(app).post('/api/auth/register').send({ name: 'Cícero', email: 'cicero@teste.dev', password: 'senhaforte123' });
+    expect(ok.status).toBe(201);
+    token = ok.body.token;
+    const raw = await M.User.findOne({ email: 'cicero@teste.dev' }).select('+passwordHash').lean();
+    expect(raw!.passwordHash).not.toContain('senhaforte123');
+    expect(raw!.passwordHash.startsWith('$2')).toBe(true);
+    const adm = await request(app).post('/api/auth/register').send({ name: 'Admin', email: 'admin@teste.dev', password: 'senhaforte123' });
+    adminToken = adm.body.token;
+    expect(adm.body.user.role).toBe('admin');
+  });
+
+  it('login errado é recusado', async () => {
+    const r = await request(app).post('/api/auth/login').send({ email: 'cicero@teste.dev', password: 'errada000' });
+    expect(r.status).toBe(401);
+  });
+
+  it('rotas protegidas exigem login e admin', async () => {
+    expect((await request(app).get('/api/team')).status).toBe(401);
+    expect((await request(app).get('/api/admin/status').set('Authorization', `Bearer ${token}`)).status).toBe(403);
+    expect((await request(app).get('/api/admin/status').set('Authorization', `Bearer ${adminToken}`)).status).toBe(200);
+  });
+
+  it('cria time com orçamento inicial', async () => {
+    const r = await request(app).post('/api/team').set('Authorization', `Bearer ${token}`).send({ name: 'Resenha FC', crest: { shape: 'escudo', primary: '#0B3D2E', secondary: '#F2C94C', initials: 'RFC' } });
+    expect(r.status).toBe(201);
+    expect(r.body.team.budget).toBe(100);
+  });
+
+  it('mercado: filtros e compra/venda com créditos', async () => {
+    const list = await request(app).get('/api/players?position=GOL').set('Authorization', `Bearer ${token}`);
+    expect(list.body.items.every((p: any) => p.position === 'GOL')).toBe(true);
+    const auth = { Authorization: `Bearer ${token}` };
+    const caro = await request(app).post(`/api/team/buy/${ids.caro}`).set(auth);
+    expect(caro.status).toBe(400);
+    expect(caro.body.error).toMatch(/Créditos insuficientes/);
+    const b = await request(app).post(`/api/team/buy/${ids.GOL0}`).set(auth);
+    expect(b.body.team.budget).toBe(95);
+    const dup = await request(app).post(`/api/team/buy/${ids.GOL0}`).set(auth);
+    expect(dup.body.error).toMatch(/já está/);
+    const s = await request(app).post(`/api/team/sell/${ids.GOL0}`).set(auth);
+    expect(s.body.team.budget).toBe(100);
+  });
+
+  it('respeita limite por posição', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    await request(app).post(`/api/team/buy/${ids.GOL0}`).set(auth);
+    await request(app).post(`/api/team/buy/${ids.GOL1}`).set(auth);
+    await M.Player.create({ name: 'GOL extra', position: 'GOL', club: ids.club, leagueKey: 'PL', price: 1, active: true }).then(async (p) => {
+      const r = await request(app).post(`/api/team/buy/${p._id}`).set(auth);
+      expect(r.body.error).toMatch(/Limite de 2/);
+    });
+  });
+
+  it('escalação: valida formação, capitão e elenco', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    for (const k of ['ZAG0', 'ZAG1', 'LAT0', 'LAT1', 'MEI0', 'MEI1', 'MEI2', 'ATA0', 'ATA1', 'ATA2']) {
+      const r = await request(app).post(`/api/team/buy/${ids[k]}`).set(auth);
+      expect(r.status, `${k}: ${r.body.error}`).toBe(200);
+    }
+    const starters = ['GOL0', 'ZAG0', 'ZAG1', 'LAT0', 'LAT1', 'MEI0', 'MEI1', 'MEI2', 'ATA0', 'ATA1', 'ATA2'].map((k) => ids[k]);
+    const semCap = await request(app).put('/api/team/lineup').set(auth).send({ formation: '4-3-3', starters });
+    expect(semCap.body.validation.ok).toBe(false);
+    const errada = await request(app).put('/api/team/lineup').set(auth).send({ formation: '4-4-2', starters, captain: ids.ATA0 });
+    expect(errada.body.validation.errors.join(' ')).toMatch(/4-4-2 pede/);
+    const ok = await request(app).put('/api/team/lineup').set(auth).send({ formation: '4-3-3', starters, captain: ids.ATA0 });
+    expect(ok.body.validation).toEqual({ ok: true, errors: [] });
+  });
+
+  it('ligas privadas por convite e ranking', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const l = await request(app).post('/api/leagues').set(auth).send({ name: 'Liga da Resenha', type: 'privada' });
+    expect(l.status).toBe(201);
+    expect(l.body.inviteCode).toHaveLength(8);
+    const det = await request(app).get(`/api/leagues/${l.body._id}`).set(auth);
+    expect(det.body.standings[0]).toMatchObject({ position: 1, name: 'Resenha FC' });
+    const rk = await request(app).get('/api/rankings/geral').set(auth);
+    expect(rk.body.length).toBe(1);
+  });
+
+  it('rodada: fecha no 1º jogo, congela escalação e pontua com estatísticas reais', async () => {
+    const { rebuildRodadas } = await import('../src/services/rodadas.js');
+    // move o jogo para o passado (rodada encerrada) e registra a estatística da partida
+    const match = await M.Match.findOne();
+    match!.kickoff = new Date(Date.now() - 9 * 24 * 3600 * 1000);
+    match!.status = 'encerrado';
+    match!.statsStatus = 'ok';
+    await match!.save();
+    await M.Rodada.deleteMany({});
+    await rebuildRodadas();
+    await M.PlayerMatchStat.create({ player: ids.ATA0, match: match!._id, kickoff: match!.kickoff, minutes: 90, goals: 1, points: 7 });
+    await M.PlayerMatchStat.create({ player: ids.MEI0, match: match!._id, kickoff: match!.kickoff, minutes: 90, points: 2 });
+    await processRodadas();
+    const rd = await M.Rodada.findOne({ number: 1 });
+    expect(rd!.status).toBe('pontuada');
+    const team = await M.FantasyTeam.findOne({ name: 'Resenha FC' });
+    expect(team!.totalPoints).toBe(16); // capitão 7×2 + 2
+  });
+
+  it('mercado fecha durante a rodada', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    await M.Rodada.create({ number: 99, start: new Date(Date.now() - 3600e3), end: new Date(Date.now() + 3600e3), lockAt: new Date(Date.now() - 60e3), status: 'fechada' });
+    const r = await request(app).post(`/api/team/sell/${ids.ATA2}`).set(auth);
+    expect(r.status).toBe(423);
+  });
+
+  it('admin altera regras de pontuação sem mexer no código', async () => {
+    const auth = { Authorization: `Bearer ${adminToken}` };
+    const cfg = (await request(app).get('/api/admin/config').set(auth)).body;
+    const scoring = cfg.scoring.map((r: any) => (r.key === 'goal' ? { ...r, points: 10, byPosition: undefined } : r));
+    const put = await request(app).put('/api/admin/config').set(auth).send({ scoring });
+    expect(put.status).toBe(200);
+    expect(put.body.scoring.find((r: any) => r.key === 'goal').points).toBe(10);
+    const bad = await request(app).put('/api/admin/config').set(auth).send({ formations: { '4-4-3': { GOL: 1, ZAG: 2, LAT: 2, MEI: 4, ATA: 3 } } });
+    expect(bad.status).toBe(400);
+  });
+});

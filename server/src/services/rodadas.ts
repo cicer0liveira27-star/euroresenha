@@ -1,0 +1,152 @@
+import { Types } from 'mongoose';
+import { FantasyTeam, LineupSnapshot, Match, Player, PlayerMatchStat, Rodada } from '../models/index.js';
+import { priceAfterRound } from '../scoring/engine.js';
+import { getGameConfig } from './gameConfig.js';
+import { validateLineup } from './fantasy.js';
+
+/** Brasília (America/Sao_Paulo) está em UTC−3 fixo desde o fim do horário de verão (2019). */
+const BRT_OFFSET_MS = -3 * 3600 * 1000;
+const DAY = 24 * 3600 * 1000;
+
+/**
+ * As 5 ligas têm calendários próprios. A rodada do EuroResenha é uma janela semanal de
+ * terça 00:00 a segunda 23:59 (horário de Brasília), que cobre o meio de semana e o fim de semana.
+ */
+export function weekWindow(date: Date) {
+  const local = new Date(date.getTime() + BRT_OFFSET_MS); // "relógio" de Brasília em UTC
+  const dow = local.getUTCDay(); // 0=dom ... 2=ter
+  const sinceTuesday = (dow - 2 + 7) % 7;
+  const startLocal = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - sinceTuesday * DAY;
+  const start = new Date(startLocal - BRT_OFFSET_MS);
+  const end = new Date(start.getTime() + 7 * DAY - 1);
+  return { start, end };
+}
+
+export async function rebuildRodadas() {
+  const matches = await Match.find({ status: { $ne: 'cancelado' }, kickoff: { $ne: null } }).sort({ kickoff: 1 }).select('kickoff').lean();
+  const windows = new Map<number, { start: Date; end: Date; lockAt: Date }>();
+  for (const m of matches) {
+    const w = weekWindow(m.kickoff!);
+    const k = w.start.getTime();
+    const cur = windows.get(k);
+    if (!cur) windows.set(k, { ...w, lockAt: m.kickoff! });
+    else if (m.kickoff! < cur.lockAt) cur.lockAt = m.kickoff!;
+  }
+  const list = [...windows.values()].sort((a, b) => a.start.getTime() - b.start.getTime());
+  for (let i = 0; i < list.length; i++) {
+    const w = list[i];
+    const existing = await Rodada.findOne({ number: i + 1 });
+    if (existing && existing.status !== 'aberta') continue;
+    await Rodada.updateOne({ number: i + 1 }, { $set: { start: w.start, end: w.end, lockAt: w.lockAt }, $setOnInsert: { status: 'aberta' } }, { upsert: true });
+  }
+  // remove rodadas abertas que deixaram de existir
+  await Rodada.deleteMany({ number: { $gt: list.length }, status: 'aberta' });
+  return list.length;
+}
+
+export async function currentRodada() {
+  const now = new Date();
+  return (
+    (await Rodada.findOne({ start: { $lte: now }, end: { $gte: now } })) ??
+    (await Rodada.findOne({ status: 'aberta', end: { $gte: now } }).sort({ number: 1 })) ??
+    (await Rodada.findOne().sort({ number: -1 }))
+  );
+}
+
+/** Próxima rodada cujo mercado ainda está aberto (onde a escalação atual vai valer). */
+export async function nextOpenRodada() {
+  const now = new Date();
+  return Rodada.findOne({ status: 'aberta', $or: [{ lockAt: { $gt: now } }, { lockAt: null }] }).sort({ number: 1 });
+}
+
+export async function isMarketOpen() {
+  const now = new Date();
+  const locked = await Rodada.findOne({ lockAt: { $lte: now }, end: { $gte: now } });
+  return !locked;
+}
+
+/** Pontos de cada jogador numa janela (soma das partidas reais dentro da rodada). */
+export async function pointsByPlayer(start: Date, end: Date, playerIds: unknown[]) {
+  const rows = await PlayerMatchStat.aggregate([
+    { $match: { player: { $in: playerIds }, kickoff: { $gte: start, $lte: end } } },
+    { $group: { _id: '$player', points: { $sum: '$points' }, games: { $sum: 1 } } },
+  ]);
+  return new Map(rows.map((r) => [String(r._id), { points: Math.round(r.points * 10) / 10, games: r.games }]));
+}
+
+async function freeze(rodada: InstanceType<typeof Rodada>) {
+  const cfg = await getGameConfig();
+  const teams = await FantasyTeam.find();
+  for (const t of teams) {
+    const check = await validateLineup(t, cfg);
+    if (!check.ok) continue; // escalação inválida/incompleta não pontua
+    await LineupSnapshot.updateOne(
+      { team: t._id, rodada: rodada._id },
+      { $set: { rodadaNumber: rodada.number, formation: t.formation, starters: t.starters, captain: t.captain } },
+      { upsert: true },
+    );
+  }
+  rodada.status = 'fechada';
+  await rodada.save();
+}
+
+export async function scoreRodada(rodada: InstanceType<typeof Rodada>, final = true) {
+  const cfg = await getGameConfig();
+  const snaps = await LineupSnapshot.find({ rodada: rodada._id });
+  const allIds = [...new Set(snaps.flatMap((s) => s.starters.map(String)))];
+  const pts = await pointsByPlayer(rodada.start, rodada.end, allIds.map((i) => new Types.ObjectId(i)));
+  for (const s of snaps) {
+    let total = 0;
+    const players = s.starters.map((p) => {
+      const base = pts.get(String(p))?.points ?? 0;
+      const cap = String(p) === String(s.captain);
+      const v = cap ? base * cfg.captainMultiplier : base;
+      total += v;
+      return { player: p, points: Math.round(v * 10) / 10, captain: cap };
+    });
+    s.set('players', players);
+    s.points = Math.round(total * 10) / 10;
+    await s.save();
+  }
+  // total do time = soma das rodadas
+  const teamIds = [...new Set(snaps.map((s) => String(s.team)))];
+  for (const id of teamIds) {
+    const [agg] = await LineupSnapshot.aggregate([{ $match: { team: new Types.ObjectId(id) } }, { $group: { _id: null, p: { $sum: '$points' } } }]);
+    await FantasyTeam.updateOne({ _id: id }, { $set: { totalPoints: Math.round((agg?.p ?? 0) * 10) / 10 } });
+  }
+  if (final && rodada.status !== 'pontuada') {
+    // valorização/desvalorização apenas de quem jogou na rodada
+    const rows = await PlayerMatchStat.aggregate([
+      { $match: { kickoff: { $gte: rodada.start, $lte: rodada.end }, minutes: { $gt: 0 } } },
+      { $group: { _id: '$player', points: { $sum: '$points' } } },
+    ]);
+    for (const r of rows) {
+      const p = await Player.findById(r._id);
+      if (!p) continue;
+      p.price = priceAfterRound(p.price ?? 5, r.points, p.seasonStats?.avgPoints ?? 0, cfg.pricing);
+      await p.save();
+    }
+    rodada.status = 'pontuada';
+    await rodada.save();
+  }
+}
+
+/** Ciclo das rodadas: fecha o mercado no 1º jogo e pontua quando as estatísticas chegam. */
+export async function processRodadas() {
+  const now = new Date();
+  for (const r of await Rodada.find({ status: 'aberta', lockAt: { $lte: now } }).sort({ number: 1 })) await freeze(r);
+  for (const r of await Rodada.find({ status: 'fechada' }).sort({ number: 1 })) {
+    if (r.end > now) {
+      await scoreRodada(r, false); // parcial ao vivo
+      continue;
+    }
+    const pending = await Match.countDocuments({
+      kickoff: { $gte: r.start, $lte: r.end },
+      status: { $in: ['encerrado', 'ao_vivo', 'agendado'] },
+      statsStatus: 'pendente',
+      'externalIds.highlightly': { $exists: true },
+    });
+    const graceOver = now.getTime() - r.end.getTime() > 4 * DAY;
+    await scoreRodada(r, pending === 0 || graceOver);
+  }
+}

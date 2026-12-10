@@ -1,0 +1,345 @@
+import { env } from '../config/env.js';
+import { LEAGUES, type LeagueDef } from '../config/leagues.js';
+import { Club, Competition, Match, Player, PlayerMatchStat, ProviderMap, SyncLog } from '../models/index.js';
+import { getCalendarProvider, getStatsProvider } from '../providers/index.js';
+import { MissingKeyError, QuotaExceededError, usageToday } from '../providers/http.js';
+import { scoreLine } from '../scoring/engine.js';
+import { getGameConfig } from './gameConfig.js';
+import { upsertClub, upsertMatch, upsertPlayerFromLine } from './linking.js';
+import { nameSimilarity, normalizeName } from '../utils/names.js';
+import { recomputePlayerSeason, ensureInitialPrices } from './players.js';
+import { rebuildRodadas } from './rodadas.js';
+
+export type SyncOperation = 'calendario' | 'partidas-estatisticas' | 'estatisticas' | 'perfis' | 'completa';
+type Trigger = 'manual' | 'automatico';
+
+let running: string | null = null;
+export const currentSync = () => running;
+
+class Run {
+  log!: InstanceType<typeof SyncLog>;
+  errors: { at: Date; message: string; context?: string }[] = [];
+  summary: Record<string, number | string> = {};
+  constructor(public provider: string, public operation: string, public trigger: Trigger) {}
+  async start() {
+    this.log = await SyncLog.create({ provider: this.provider, operation: this.operation, trigger: this.trigger });
+  }
+  err(e: unknown, context?: string) {
+    const message = e instanceof Error ? e.message : String(e);
+    this.errors.push({ at: new Date(), message, context });
+    console.error(`[sync:${this.operation}] ${context ?? ''} ${message}`);
+  }
+  inc(k: string, n = 1) {
+    this.summary[k] = ((this.summary[k] as number) ?? 0) + n;
+  }
+  async finish(requests: number, status?: 'ok' | 'parcial' | 'erro', message?: string) {
+    const st = status ?? (this.errors.length ? 'parcial' : 'ok');
+    Object.assign(this.log, { status: st, requests, summary: this.summary, errors: this.errors.slice(0, 200), message, finishedAt: new Date() });
+    await this.log.save();
+    return this.log;
+  }
+}
+
+async function guarded<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  if (running) throw new Error(`Já existe uma sincronização em andamento (${running}). Aguarde terminar.`);
+  running = name;
+  try {
+    return await fn();
+  } finally {
+    running = null;
+  }
+}
+
+/** 1) Calendário: clubes e partidas das 5 ligas pela fonte de calendário (padrão: football-data.org). */
+export async function syncCalendar(trigger: Trigger = 'manual', leagues: LeagueDef[] = LEAGUES) {
+  return guarded('calendario', async () => {
+    const provider = getCalendarProvider();
+    const run = new Run(provider.name, 'calendario', trigger);
+    await run.start();
+    const season = env.SEASON_YEAR;
+    try {
+      for (const lg of leagues) {
+        await Competition.updateOne(
+          { key: lg.key },
+          { $set: { name: lg.name, country: lg.country, season } },
+          { upsert: true },
+        );
+        try {
+          const clubs = await provider.fetchClubs(lg, season);
+          const seen: string[] = [];
+          for (const c of clubs) {
+            const club = await upsertClub(lg.key, provider.name, c);
+            seen.push(String(club._id));
+            run.inc('clubes');
+          }
+          // clube que saiu da liga (rebaixado/subiu): desativa, não apaga
+          if (seen.length >= 16) {
+            const r = await Club.updateMany({ leagueKey: lg.key, _id: { $nin: seen }, 'externalIds.footballData': { $exists: true } }, { $set: { active: false } });
+            run.inc('clubesInativados', r.modifiedCount);
+          }
+        } catch (e) {
+          if (e instanceof MissingKeyError) throw e;
+          run.err(e, `${lg.name}: clubes`);
+        }
+        try {
+          const matches = await provider.fetchMatches(lg, season);
+          for (const m of matches) {
+            try {
+              const home = await upsertClub(lg.key, provider.name, m.home);
+              const away = await upsertClub(lg.key, provider.name, m.away);
+              await upsertMatch(lg.key, season, provider.name, m, home._id, away._id);
+              run.inc('partidas');
+            } catch (e) {
+              run.err(e, `${lg.name}: partida ${m.externalId}`);
+            }
+          }
+        } catch (e) {
+          if (e instanceof MissingKeyError) throw e;
+          run.err(e, `${lg.name}: partidas`);
+        }
+      }
+      await rebuildRodadas();
+      return await run.finish(provider.requests);
+    } catch (e) {
+      run.err(e, 'geral');
+      return run.finish(provider.requests, 'erro', e instanceof Error ? e.message : String(e));
+    }
+  });
+}
+
+async function highlightlyLeagueId(provider: ReturnType<typeof getStatsProvider>, lg: LeagueDef) {
+  const saved = await ProviderMap.findOne({ provider: 'highlightly', kind: 'league', key: lg.key });
+  if (saved?.externalId) return saved.externalId;
+  const id = await provider.resolveLeagueId(lg, env.SEASON_YEAR);
+  if (id) await ProviderMap.updateOne({ provider: 'highlightly', kind: 'league', key: lg.key }, { $set: { externalId: id, label: lg.name } }, { upsert: true });
+  return id;
+}
+
+/** 2) Partidas na fonte de estatísticas, para obter os ids que dão acesso ao box-score. ~5 req por liga. */
+export async function syncStatsMatches(trigger: Trigger = 'manual') {
+  return guarded('partidas-estatisticas', async () => {
+    const provider = getStatsProvider();
+    const run = new Run(provider.name, 'partidas-estatisticas', trigger);
+    await run.start();
+    try {
+      for (const lg of LEAGUES) {
+        try {
+          const leagueId = await highlightlyLeagueId(provider, lg);
+          if (!leagueId) {
+            run.err(new Error('liga não encontrada na Highlightly — defina o id em Admin → Fontes'), lg.name);
+            continue;
+          }
+          const matches = await provider.fetchMatchesByLeagueId(leagueId, env.SEASON_YEAR);
+          for (const m of matches) {
+            try {
+              const home = await upsertClub(lg.key, provider.name, m.home);
+              const away = await upsertClub(lg.key, provider.name, m.away);
+              await upsertMatch(lg.key, env.SEASON_YEAR, provider.name, m, home._id, away._id);
+              run.inc('partidas');
+            } catch (e) {
+              run.err(e, `${lg.name}: partida ${m.externalId}`);
+            }
+          }
+        } catch (e) {
+          if (e instanceof QuotaExceededError || e instanceof MissingKeyError) throw e;
+          run.err(e, lg.name);
+        }
+      }
+      if (provider.lastPlanMessage) run.summary.avisoDoPlano = provider.lastPlanMessage;
+      await rebuildRodadas();
+      return await run.finish(provider.requests);
+    } catch (e) {
+      run.err(e, 'geral');
+      const partial = e instanceof QuotaExceededError;
+      return run.finish(provider.requests, partial ? 'parcial' : 'erro', e instanceof Error ? e.message : String(e));
+    }
+  });
+}
+
+/** 3) Estatísticas individuais das partidas encerradas (box-score + gols contra). Mais recentes primeiro. */
+export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 40, withOwnGoals = true) {
+  return guarded('estatisticas', async () => {
+    const provider = getStatsProvider();
+    const run = new Run(provider.name, 'estatisticas', trigger);
+    await run.start();
+    const cfg = await getGameConfig();
+    const touchedPlayers = new Set<string>();
+    try {
+      const pending = await Match.find({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } })
+        .sort({ kickoff: -1 })
+        .limit(maxMatches);
+      for (const match of pending) {
+        try {
+          const box = await provider.fetchBoxScore(match.externalIds!.highlightly!);
+          const hoursSince = (Date.now() - match.kickoff!.getTime()) / 3.6e6;
+          if (!box.teams.length || box.teams.every((t) => !t.players.length)) {
+            if (hoursSince > 72) {
+              match.statsStatus = 'indisponivel';
+              await match.save();
+              run.inc('partidasSemEstatisticas');
+            }
+            continue;
+          }
+          const ownGoals = withOwnGoals && provider.fetchOwnGoals ? await provider.fetchOwnGoals(match.externalIds!.highlightly!) : new Map<number, number>();
+          for (const t of box.teams) {
+            const club = await upsertClub(match.leagueKey, provider.name, t.club);
+            const isHome = String(club._id) === String(match.home);
+            const conceded = match.score ? (isHome ? match.score.away : match.score.home) : undefined;
+            for (const line of t.players) {
+              const player = await upsertPlayerFromLine(line, club._id, match.leagueKey, match.kickoff!);
+              touchedPlayers.add(String(player._id));
+              const position = (player.position ?? line.position ?? 'MEI') as any;
+              const stat = {
+                ...line,
+                position,
+                ownGoals: ownGoals.get(line.externalId) ?? 0,
+                cleanSheet: conceded === 0,
+              };
+              const { points, breakdown } = scoreLine(stat, cfg.scoring);
+              await PlayerMatchStat.updateOne(
+                { player: player._id, match: match._id },
+                {
+                  $set: {
+                    club: club._id,
+                    leagueKey: match.leagueKey,
+                    kickoff: match.kickoff,
+                    position,
+                    minutes: line.minutes,
+                    started: line.started,
+                    goals: line.goals,
+                    assists: line.assists,
+                    shotsTotal: line.shotsTotal,
+                    shotsOnTarget: line.shotsOnTarget,
+                    tackles: line.tackles,
+                    interceptions: line.interceptions,
+                    saves: line.saves,
+                    goalsConceded: line.goalsConceded,
+                    yellow: line.yellow,
+                    red: line.red,
+                    secondYellow: line.secondYellow,
+                    penaltiesMissed: line.penaltiesMissed,
+                    penaltiesSaved: line.penaltiesSaved,
+                    ownGoals: stat.ownGoals,
+                    cleanSheet: stat.cleanSheet,
+                    rating: line.rating,
+                    points,
+                    breakdown,
+                  },
+                },
+                { upsert: true },
+              );
+              run.inc('linhasDeJogador');
+            }
+          }
+          match.statsStatus = 'ok';
+          match.statsSyncedAt = new Date();
+          await match.save();
+          run.inc('partidasProcessadas');
+        } catch (e) {
+          if (e instanceof QuotaExceededError || e instanceof MissingKeyError) throw e;
+          run.err(e, `partida ${match.externalIds?.highlightly}`);
+        }
+      }
+      run.summary.partidasPendentesRestantes = await Match.countDocuments({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } });
+      return await run.finish(provider.requests);
+    } catch (e) {
+      run.err(e, 'geral');
+      return run.finish(provider.requests, e instanceof QuotaExceededError ? 'parcial' : 'erro', e instanceof Error ? e.message : String(e));
+    } finally {
+      for (const id of touchedPlayers) await recomputePlayerSeason(id);
+      await ensureInitialPrices();
+    }
+  });
+}
+
+/** 4) Perfis (nascimento, nacionalidade, pé, altura, posição detalhada, valor de mercado, lesão, clube atual). */
+export async function syncProfiles(trigger: Trigger = 'manual', max = 20) {
+  return guarded('perfis', async () => {
+    const provider = getStatsProvider();
+    const run = new Run(provider.name, 'perfis', trigger);
+    await run.start();
+    const staleBefore = new Date(Date.now() - 14 * 24 * 3600 * 1000);
+    try {
+      const players = await Player.find({ 'externalIds.highlightly': { $exists: true }, $or: [{ profileSyncedAt: null }, { profileSyncedAt: { $lt: staleBefore } }] })
+        .sort({ profileSyncedAt: 1, 'seasonStats.minutes': -1 })
+        .limit(max);
+      const activeClubs = await Club.find({ active: true }).lean();
+      for (const p of players) {
+        try {
+          const prof = await provider.fetchPlayerProfile(p.externalIds!.highlightly!);
+          p.profileSyncedAt = new Date();
+          if (!prof) {
+            await p.save();
+            continue;
+          }
+          if (prof.fullName) p.fullName = prof.fullName;
+          if (prof.photo) p.photo = prof.photo;
+          if (prof.birthDate && !isNaN(prof.birthDate.getTime())) p.birthDate = prof.birthDate;
+          if (prof.nationality) p.nationality = prof.nationality;
+          if (prof.foot) p.foot = prof.foot;
+          if (prof.height) p.height = prof.height;
+          if (prof.positionDetail) p.positionDetail = prof.positionDetail;
+          if (prof.position) p.position = prof.position;
+          if (prof.marketValue) p.marketValue = prof.marketValue;
+          if (prof.activeInjury) {
+            p.status = 'lesionado';
+            p.statusNote = [prof.activeInjury.reason, prof.activeInjury.until ? `retorno previsto ${prof.activeInjury.until}` : ''].filter(Boolean).join(' — ');
+          } else if (p.status === 'lesionado' || p.status === 'nao_informado') {
+            p.status = 'ativo';
+            p.statusNote = undefined;
+          }
+          // transferência para fora das 5 ligas
+          if (prof.currentClubName) {
+            const n = normalizeName(prof.currentClubName);
+            const best = Math.max(0, ...activeClubs.map((c) => Math.max(nameSimilarity(n, c.normName ?? ''), nameSimilarity(n, normalizeName(c.name)))));
+            const notSeenRecently = !p.lastSeenAt || Date.now() - p.lastSeenAt.getTime() > 30 * 24 * 3600 * 1000;
+            if (best < 0.6 && notSeenRecently) {
+              p.active = false;
+              p.status = 'indisponivel';
+              p.statusNote = `Clube atual segundo a fonte: ${prof.currentClubName} (fora das 5 ligas)`;
+              run.inc('saiuDasLigas');
+            }
+          }
+          await p.save();
+          run.inc('perfis');
+        } catch (e) {
+          if (e instanceof QuotaExceededError || e instanceof MissingKeyError) throw e;
+          run.err(e, `jogador ${p.name}`);
+        }
+      }
+      return await run.finish(provider.requests);
+    } catch (e) {
+      run.err(e, 'geral');
+      return run.finish(provider.requests, e instanceof QuotaExceededError ? 'parcial' : 'erro', e instanceof Error ? e.message : String(e));
+    }
+  });
+}
+
+/**
+ * Rotina automática diária, dentro do orçamento: calendário (football-data, grátis), partidas da
+ * Highlightly (~25 req), estatísticas das partidas encerradas e, com o que sobrar, perfis.
+ */
+export async function runDailyBudget(trigger: Trigger = 'automatico') {
+  const results: unknown[] = [];
+  const limit = env.HIGHLIGHTLY_DAILY_LIMIT;
+  const safe = async (fn: () => Promise<unknown>) => {
+    try {
+      results.push(await fn());
+    } catch (e) {
+      results.push({ erro: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  if (env.FOOTBALL_DATA_API_KEY) await safe(() => syncCalendar(trigger));
+  if (env.HIGHLIGHTLY_API_KEY) {
+    const lastMatches = await SyncLog.findOne({ operation: 'partidas-estatisticas', status: { $in: ['ok', 'parcial'] } }).sort({ createdAt: -1 });
+    const stale = !lastMatches || Date.now() - lastMatches.createdAt!.getTime() > 2 * 24 * 3600 * 1000;
+    if (stale) await safe(() => syncStatsMatches(trigger));
+    const left = () => usageToday('highlightly').then((u) => limit - u);
+    const reserveForProfiles = Math.floor(limit * 0.2);
+    const forStats = Math.max(0, (await left()) - reserveForProfiles);
+    if (forStats >= 2) await safe(() => syncMatchStats(trigger, Math.floor(forStats / 2)));
+    const rest = await left();
+    if (rest > 0) await safe(() => syncProfiles(trigger, rest));
+  }
+  return results;
+}

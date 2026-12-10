@@ -1,0 +1,109 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { FantasyTeam, LineupSnapshot, Player, Transaction } from '../models/index.js';
+import { requireAuth } from '../middleware/auth.js';
+import { ah, parse } from '../middleware/errors.js';
+import { buy, GameError, sell, validateLineup } from '../services/fantasy.js';
+import { getGameConfig } from '../services/gameConfig.js';
+import { currentRodada, isMarketOpen, nextOpenRodada, pointsByPlayer } from '../services/rodadas.js';
+
+const r = Router();
+r.use(requireAuth);
+
+const crestSchema = z.object({
+  shape: z.enum(['escudo', 'circulo', 'diamante']).default('escudo'),
+  primary: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  secondary: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  initials: z.string().trim().min(1).max(3),
+});
+
+async function myTeam(userId: string) {
+  return FantasyTeam.findOne({ owner: userId });
+}
+async function requireTeam(userId: string) {
+  const t = await myTeam(userId);
+  if (!t) throw new GameError('Crie seu time primeiro.', 404);
+  return t;
+}
+async function requireOpenMarket() {
+  if (!(await isMarketOpen())) throw new GameError('Mercado fechado: a rodada está em andamento.', 423);
+}
+
+r.get('/', ah(async (req, res) => {
+  const team = await myTeam(req.user!.id);
+  if (!team) return res.json({ team: null });
+  const cfg = await getGameConfig();
+  const squad = await Player.find({ _id: { $in: team.squad } }).populate('club', 'name shortName crest leagueKey').lean();
+  const validation = await validateLineup(team, cfg);
+  const rodada = await currentRodada();
+  let live: Record<string, number> = {};
+  let livePoints: number | null = null;
+  if (rodada && rodada.status !== 'aberta') {
+    const snap = await LineupSnapshot.findOne({ team: team._id, rodada: rodada._id }).lean();
+    if (snap) {
+      const pts = await pointsByPlayer(rodada.start, rodada.end, snap.starters);
+      live = Object.fromEntries([...pts.entries()].map(([k, v]) => [k, v.points]));
+      livePoints = snap.points ?? 0;
+    }
+  }
+  const squadValue = Math.round(squad.reduce((a, p) => a + (p.price ?? 0), 0) * 10) / 10;
+  res.json({ team, squad, validation, marketOpen: await isMarketOpen(), currentRodada: rodada, nextRodada: await nextOpenRodada(), live, livePoints, squadValue });
+}));
+
+r.post('/', ah(async (req, res) => {
+  const body = parse(z.object({ name: z.string().trim().min(3).max(40), crest: crestSchema }), req.body);
+  if (await myTeam(req.user!.id)) throw new GameError('Você já tem um time.', 409);
+  if (await FantasyTeam.exists({ name: new RegExp(`^${body.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') })) throw new GameError('Já existe um time com esse nome.', 409);
+  const cfg = await getGameConfig();
+  const team = await FantasyTeam.create({ owner: req.user!.id, name: body.name, crest: body.crest, budget: cfg.initialBudget, squad: [], starters: [] });
+  res.status(201).json({ team });
+}));
+
+r.patch('/', ah(async (req, res) => {
+  const body = parse(z.object({ name: z.string().trim().min(3).max(40).optional(), crest: crestSchema.optional() }), req.body);
+  const team = await requireTeam(req.user!.id);
+  if (body.name) team.name = body.name;
+  if (body.crest) team.crest = body.crest as any;
+  await team.save();
+  res.json({ team });
+}));
+
+r.post('/buy/:playerId', ah(async (req, res) => {
+  await requireOpenMarket();
+  const team = await requireTeam(req.user!.id);
+  await buy(team, req.params.playerId, await getGameConfig());
+  res.json({ team });
+}));
+
+r.post('/sell/:playerId', ah(async (req, res) => {
+  await requireOpenMarket();
+  const team = await requireTeam(req.user!.id);
+  await sell(team, req.params.playerId);
+  res.json({ team });
+}));
+
+r.put('/lineup', ah(async (req, res) => {
+  await requireOpenMarket();
+  const body = parse(
+    z.object({ formation: z.string(), starters: z.array(z.string().regex(/^[a-f0-9]{24}$/)).max(11), captain: z.string().regex(/^[a-f0-9]{24}$/).nullable().optional() }),
+    req.body,
+  );
+  const team = await requireTeam(req.user!.id);
+  const cfg = await getGameConfig();
+  if (!cfg.formations[body.formation]) throw new GameError('Formação inválida.');
+  team.formation = body.formation;
+  team.set('starters', body.starters);
+  team.set('captain', body.captain ?? undefined);
+  const validation = await validateLineup(team, cfg);
+  await team.save(); // salva rascunho mesmo incompleto; só pontua se válida no fechamento
+  res.json({ team, validation });
+}));
+
+r.get('/history', ah(async (req, res) => {
+  const team = await requireTeam(req.user!.id);
+  const snaps = await LineupSnapshot.find({ team: team._id }).sort({ rodadaNumber: 1 }).populate('players.player', 'name position photo').lean();
+  const tx = await Transaction.find({ team: team._id }).sort({ createdAt: -1 }).limit(50).populate('player', 'name position').lean();
+  res.json({ snapshots: snaps, transactions: tx });
+}));
+
+export default r;

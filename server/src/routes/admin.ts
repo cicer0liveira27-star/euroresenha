@@ -1,0 +1,181 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { env } from '../config/env.js';
+import { LEAGUE_KEYS, LEAGUES } from '../config/leagues.js';
+import { Club, FantasyTeam, Match, Player, PlayerMatchStat, ProviderMap, Rodada, SyncLog, User } from '../models/index.js';
+import { requireAdmin } from '../middleware/auth.js';
+import { ah, parse } from '../middleware/errors.js';
+import { usageToday } from '../providers/http.js';
+import { getGameConfig, updateGameConfig } from '../services/gameConfig.js';
+import { rescoreAll } from '../services/players.js';
+import { processRodadas, rebuildRodadas, scoreRodada } from '../services/rodadas.js';
+import { currentSync, runDailyBudget, syncCalendar, syncMatchStats, syncProfiles, syncStatsMatches } from '../services/sync.js';
+import { GameError } from '../services/fantasy.js';
+
+const r = Router();
+r.use(requireAdmin);
+
+r.get('/status', ah(async (_req, res) => {
+  const [hlUsed, fdLogs, lastLogs, counts, review, pendingStats, unavailableStats, leagueMaps] = await Promise.all([
+    usageToday('highlightly'),
+    SyncLog.countDocuments({ provider: 'football-data' }),
+    SyncLog.find().sort({ createdAt: -1 }).limit(10).lean(),
+    Promise.all([
+      Player.countDocuments({ active: true }),
+      Player.countDocuments({ active: false }),
+      Player.countDocuments({ profileSyncedAt: null }),
+      Club.countDocuments({ active: true }),
+      Match.countDocuments(),
+      Match.countDocuments({ status: 'encerrado' }),
+      PlayerMatchStat.countDocuments(),
+      FantasyTeam.countDocuments(),
+      User.countDocuments(),
+    ]),
+    Club.find({ needsReview: true, active: true }).lean(),
+    Match.countDocuments({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } }),
+    Match.countDocuments({ statsStatus: 'indisponivel' }),
+    ProviderMap.find({ provider: 'highlightly', kind: 'league' }).lean(),
+  ]);
+  const byLeague = await Promise.all(
+    LEAGUES.map(async (l) => ({
+      key: l.key,
+      name: l.name,
+      clubs: await Club.countDocuments({ leagueKey: l.key, active: true }),
+      players: await Player.countDocuments({ leagueKey: l.key, active: true }),
+      matches: await Match.countDocuments({ leagueKey: l.key }),
+      linked: await Match.countDocuments({ leagueKey: l.key, 'externalIds.highlightly': { $exists: true } }),
+      highlightlyLeagueId: leagueMaps.find((m) => m.key === l.key)?.externalId ?? null,
+    })),
+  );
+  res.json({
+    running: currentSync(),
+    providers: {
+      footballData: { configured: !!env.FOOTBALL_DATA_API_KEY, perMinute: env.FOOTBALL_DATA_PER_MINUTE, runs: fdLogs },
+      highlightly: { configured: !!env.HIGHLIGHTLY_API_KEY, usedToday: hlUsed, dailyLimit: env.HIGHLIGHTLY_DAILY_LIMIT, baseUrl: env.HIGHLIGHTLY_BASE_URL },
+    },
+    autoSync: env.AUTO_SYNC,
+    counts: {
+      activePlayers: counts[0], inactivePlayers: counts[1], playersWithoutProfile: counts[2], clubs: counts[3], matches: counts[4],
+      finishedMatches: counts[5], statLines: counts[6], teams: counts[7], users: counts[8], pendingStats, unavailableStats,
+    },
+    byLeague,
+    clubsToReview: review,
+    lastLogs,
+  });
+}));
+
+const ops = {
+  calendario: () => syncCalendar('manual'),
+  'partidas-estatisticas': () => syncStatsMatches('manual'),
+  estatisticas: (n?: number) => syncMatchStats('manual', n ?? 20),
+  perfis: (n?: number) => syncProfiles('manual', n ?? 20),
+  rotina: () => runDailyBudget('manual'),
+} as const;
+
+r.post('/sync/:op', ah(async (req, res) => {
+  const op = req.params.op as keyof typeof ops;
+  if (!ops[op]) throw new GameError('Operação desconhecida.');
+  if (currentSync()) throw new GameError(`Já existe uma sincronização em andamento (${currentSync()}).`, 409);
+  const n = req.body?.max ? Math.min(200, Math.max(1, Number(req.body.max))) : undefined;
+  // roda em segundo plano; o andamento aparece nos logs
+  ops[op](n).then(processRodadas).catch((e) => console.error('[sync]', e));
+  res.status(202).json({ started: op });
+}));
+
+r.get('/logs', ah(async (req, res) => {
+  const filter = req.query.errors === '1' ? { 'errors.0': { $exists: true } } : {};
+  res.json(await SyncLog.find(filter).sort({ createdAt: -1 }).limit(100).lean());
+}));
+
+r.get('/config', ah(async (_req, res) => res.json(await getGameConfig())));
+
+const ruleSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  points: z.number().min(-50).max(50),
+  byPosition: z.record(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().min(-50).max(50)).optional(),
+  per: z.number().int().min(1).max(20).optional(),
+  threshold: z.record(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().int().min(1).max(100)).optional(),
+  enabled: z.boolean(),
+  note: z.string().optional(),
+});
+const posRecord = z.object({ GOL: z.number().int().min(0).max(11), ZAG: z.number().int().min(0).max(11), LAT: z.number().int().min(0).max(11), MEI: z.number().int().min(0).max(11), ATA: z.number().int().min(0).max(11) });
+const configSchema = z.object({
+  initialBudget: z.number().min(10).max(10000).optional(),
+  captainMultiplier: z.number().min(1).max(5).optional(),
+  squad: z.object({ maxPlayers: z.number().int().min(11).max(30), maxPerClub: z.number().int().min(1).max(11), limits: posRecord }).optional(),
+  formations: z.record(z.string().regex(/^\d-\d-\d$/), posRecord).optional(),
+  pricing: z.object({
+    base: z.object({ GOL: z.number(), ZAG: z.number(), LAT: z.number(), MEI: z.number(), ATA: z.number() }),
+    perAvgPoint: z.number().min(0).max(5),
+    min: z.number().min(0),
+    max: z.number().min(1),
+    maxChangePerRound: z.number().min(0).max(10),
+    changePerPointAboveAvg: z.number().min(0).max(5),
+  }).optional(),
+  scoring: z.array(ruleSchema).optional(),
+});
+
+r.put('/config', ah(async (req, res) => {
+  const body = parse(configSchema, req.body);
+  if (body.formations) {
+    for (const [name, f] of Object.entries(body.formations)) {
+      const total = f.GOL + f.ZAG + f.LAT + f.MEI + f.ATA;
+      if (total !== 11 || f.GOL !== 1) throw new GameError(`Formação ${name}: precisa de 1 goleiro e 11 titulares.`);
+    }
+  }
+  res.json(await updateGameConfig(body as any));
+}));
+
+r.post('/rescore', ah(async (_req, res) => {
+  const n = await rescoreAll();
+  for (const rd of await Rodada.find({ status: { $ne: 'aberta' } })) await scoreRodada(rd, false);
+  res.json({ rescored: n });
+}));
+
+r.post('/rodadas/rebuild', ah(async (_req, res) => res.json({ rodadas: await rebuildRodadas() })));
+r.post('/rodadas/process', ah(async (_req, res) => {
+  await processRodadas();
+  res.json({ ok: true });
+}));
+
+r.put('/provider-map', ah(async (req, res) => {
+  const body = parse(z.object({ key: z.enum(LEAGUE_KEYS as [string, ...string[]]), externalId: z.number().int().positive() }), req.body);
+  await ProviderMap.updateOne({ provider: 'highlightly', kind: 'league', key: body.key }, { $set: { externalId: body.externalId } }, { upsert: true });
+  res.json({ ok: true });
+}));
+
+/** Une dois clubes que são o mesmo (vindos de fontes diferentes). */
+r.post('/clubs/:id/merge', ah(async (req, res) => {
+  const body = parse(z.object({ intoId: z.string().regex(/^[a-f0-9]{24}$/) }), req.body);
+  const from = await Club.findById(req.params.id);
+  const into = await Club.findById(body.intoId);
+  if (!from || !into || String(from._id) === String(into._id)) throw new GameError('Clubes inválidos.');
+  for (const k of ['footballData', 'highlightly'] as const) if (from.externalIds?.[k] && !into.externalIds?.[k]) into.set(`externalIds.${k}`, from.externalIds[k]);
+  into.crest = into.crest || from.crest;
+  into.needsReview = false;
+  await Club.deleteOne({ _id: from._id });
+  await into.save();
+  await Promise.all([
+    Player.updateMany({ club: from._id }, { $set: { club: into._id } }),
+    Match.updateMany({ home: from._id }, { $set: { home: into._id } }),
+    Match.updateMany({ away: from._id }, { $set: { away: into._id } }),
+    PlayerMatchStat.updateMany({ club: from._id }, { $set: { club: into._id } }),
+  ]);
+  res.json({ ok: true });
+}));
+
+r.post('/clubs/:id/reviewed', ah(async (req, res) => {
+  await Club.updateOne({ _id: req.params.id }, { $set: { needsReview: false } });
+  res.json({ ok: true });
+}));
+
+r.get('/users', ah(async (_req, res) => res.json(await User.find().sort({ createdAt: -1 }).limit(500).lean())));
+r.patch('/users/:id', ah(async (req, res) => {
+  const body = parse(z.object({ role: z.enum(['user', 'admin']) }), req.body);
+  if (req.params.id === req.user!.id && body.role !== 'admin') throw new GameError('Você não pode remover seu próprio acesso de admin.');
+  await User.updateOne({ _id: req.params.id }, { $set: { role: body.role } });
+  res.json({ ok: true });
+}));
+
+export default r;
