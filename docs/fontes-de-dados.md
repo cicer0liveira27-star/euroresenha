@@ -41,3 +41,14 @@ Fontes oficiais: api-football.com/pricing e guia "How to get all data from a lea
 - Estatísticas: 2 req por partida encerrada (box-score + eventos). Uma rodada das 5 ligas tem ~48 jogos, ou ~96 requisições.
 - Perfis: 1 req por jogador, com 20% da cota diária reservada para isso.
 - Na primeira carga, o sistema importa as partidas mais recentes primeiro e completa o histórico ao longo dos dias. O limite nunca é ultrapassado: o contador fica no banco e zera às 00:00 UTC.
+
+## Fotos dos jogadores
+
+Ordem de prioridade:
+
+1. **Manual (Admin)**: na página do jogador, o admin cola a URL de uma imagem que tem direito de usar e o crédito. Essa foto fica travada e nenhuma sincronização a sobrescreve.
+2. **Highlightly**: o campo `logo` do jogador, quando a API envia (a documentação diz "se disponível"; no plano gratuito praticamente não vem).
+3. **Wikimedia Commons** (operação `fotos` no Admin e na rotina diária): procura o jogador no Wikidata e só aceita quando ele é jogador de futebol (P106 = Q937857) e bate a data de nascimento ou o clube (P54). Pega a imagem P18 no Commons e só usa com licença livre: CC0, CC BY, CC BY-SA ou domínio público. Licenças NC/ND ficam de fora. O crédito (autor · licença · Wikimedia Commons) aparece com link na página do jogador. Cada jogador é verificado no máximo a cada 30 dias.
+4. Sem foto: as iniciais do jogador.
+
+Não usamos imagens de sites como Sofascore ou FootyLogos, porque não há licença de uso para elas.

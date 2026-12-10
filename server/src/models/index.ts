@@ -58,6 +58,11 @@ const playerSchema = new Schema(
     fullName: String,
     normName: { type: String, index: true },
     photo: String,
+    // origem da foto: 'highlightly' (fonte de dados), 'wikimedia' (licença livre) ou 'manual' (admin)
+    photoSource: { type: String, enum: ['highlightly', 'wikimedia', 'manual'] },
+    photoCredit: String, // crédito exigido pela licença (autor · licença)
+    photoSourceUrl: String, // página do arquivo (ex.: Wikimedia Commons)
+    photoCheckedAt: Date, // última busca no Wikimedia
     nationality: String,
     birthDate: Date,
     position: { type: String, enum: POSITIONS, index: true },

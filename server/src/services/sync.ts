@@ -2,6 +2,7 @@ import { env } from '../config/env.js';
 import { LEAGUES, type LeagueDef } from '../config/leagues.js';
 import { Club, Competition, Match, Player, PlayerMatchStat, ProviderMap, SyncLog } from '../models/index.js';
 import { getCalendarProvider, getStatsProvider } from '../providers/index.js';
+import { WikimediaPhotos } from '../providers/wikimedia.js';
 import { MissingKeyError, QuotaExceededError, usageToday } from '../providers/http.js';
 import { scoreLine } from '../scoring/engine.js';
 import { getGameConfig } from './gameConfig.js';
@@ -282,7 +283,12 @@ export async function syncProfiles(trigger: Trigger = 'manual', max = 20) {
             continue;
           }
           if (prof.fullName) p.fullName = prof.fullName;
-          if (prof.photo) p.photo = prof.photo;
+          if (prof.photo && p.photoSource !== 'manual') {
+            p.photo = prof.photo;
+            p.photoSource = 'highlightly';
+            p.photoCredit = undefined;
+            p.photoSourceUrl = undefined;
+          }
           if (prof.birthDate && !isNaN(prof.birthDate.getTime())) p.birthDate = prof.birthDate;
           if (prof.nationality) p.nationality = prof.nationality;
           if (prof.foot) p.foot = prof.foot;
@@ -325,6 +331,55 @@ export async function syncProfiles(trigger: Trigger = 'manual', max = 20) {
 }
 
 /**
+ * 5) Fotos com licença livre (Wikimedia Commons) para quem não tem foto. Começa pelos jogadores
+ * com mais pontos; cada jogador é rebuscado no máximo a cada 30 dias. Respeita um tempo limite.
+ */
+export async function syncPhotos(trigger: Trigger = 'manual', max = 60, timeBudgetMs = 200_000) {
+  return guarded('fotos', async () => {
+    const wm = new WikimediaPhotos();
+    const run = new Run('wikimedia', 'fotos', trigger);
+    await run.start();
+    const t0 = Date.now();
+    try {
+      const recheck = new Date(Date.now() - 30 * 24 * 3600 * 1000);
+      const players = await Player.find({
+        active: true,
+        photoSource: { $ne: 'manual' },
+        $and: [
+          { $or: [{ photo: null }, { photo: '' }, { photo: { $exists: false } }] },
+          { $or: [{ photoCheckedAt: null }, { photoCheckedAt: { $lt: recheck } }] },
+        ],
+      })
+        .sort({ 'seasonStats.points': -1 })
+        .limit(max)
+        .populate('club', 'name');
+      for (const p of players) {
+        if (Date.now() - t0 > timeBudgetMs) break;
+        try {
+          const found = await wm.find({ name: p.name, fullName: p.fullName, birthDate: p.birthDate, clubName: (p.club as any)?.name });
+          p.photoCheckedAt = new Date();
+          if (found) {
+            p.photo = found.url;
+            p.photoSource = 'wikimedia';
+            p.photoCredit = found.credit;
+            p.photoSourceUrl = found.sourceUrl;
+            run.inc('fotosEncontradas');
+          } else run.inc('semFotoLivre');
+          await p.save();
+        } catch (e) {
+          run.err(e, `jogador ${p.name}`);
+        }
+      }
+      run.summary.semFotoRestantes = await Player.countDocuments({ active: true, $or: [{ photo: null }, { photo: '' }, { photo: { $exists: false } }] });
+      return await run.finish(wm.requests);
+    } catch (e) {
+      run.err(e, 'geral');
+      return run.finish(wm.requests, 'erro', e instanceof Error ? e.message : String(e));
+    }
+  });
+}
+
+/**
  * Rotina automática diária, dentro do orçamento: calendário (football-data, grátis), partidas da
  * Highlightly (~25 req), estatísticas das partidas encerradas e, com o que sobrar, perfis.
  */
@@ -351,5 +406,6 @@ export async function runDailyBudget(trigger: Trigger = 'automatico') {
     const rest = await left();
     if (rest > 0) await safe(() => syncProfiles(trigger, Math.min(process.env.VERCEL ? 25 : rest, rest)));
   }
+  await safe(() => syncPhotos(trigger, process.env.VERCEL ? 40 : 150, process.env.VERCEL ? 60_000 : 600_000));
   return results;
 }

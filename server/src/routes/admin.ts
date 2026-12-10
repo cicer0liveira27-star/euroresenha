@@ -9,7 +9,7 @@ import { usageToday } from '../providers/http.js';
 import { getGameConfig, updateGameConfig } from '../services/gameConfig.js';
 import { rescoreAll } from '../services/players.js';
 import { processRodadas, rebuildRodadas, scoreRodada, setRodadaLock } from '../services/rodadas.js';
-import { currentSync, runDailyBudget, syncCalendar, syncMatchStats, syncProfiles, syncStatsMatches } from '../services/sync.js';
+import { currentSync, runDailyBudget, syncCalendar, syncMatchStats, syncPhotos, syncProfiles, syncStatsMatches } from '../services/sync.js';
 import { GameError } from '../services/fantasy.js';
 import { background } from '../utils/background.js';
 
@@ -70,6 +70,7 @@ const ops = {
   'partidas-estatisticas': () => syncStatsMatches('manual'),
   estatisticas: (n?: number) => syncMatchStats('manual', n ?? 20),
   perfis: (n?: number) => syncProfiles('manual', n ?? 20),
+  fotos: (n?: number) => syncPhotos('manual', n ?? 60),
   rotina: () => runDailyBudget('manual'),
 } as const;
 
@@ -142,6 +143,31 @@ r.put('/rodadas/:number/fechamento', ah(async (req, res) => {
   } catch (e) {
     throw new GameError((e as Error).message);
   }
+}));
+
+/** Foto definida pelo admin (URL https de imagem que ele tem direito de usar). url vazio/null volta ao automático. */
+r.put('/players/:id/foto', ah(async (req, res) => {
+  if (!/^[a-f0-9]{24}$/.test(req.params.id)) throw new GameError('id inválido');
+  const body = parse(z.object({
+    url: z.string().trim().url().refine((u) => u.startsWith('https://'), 'A URL precisa começar com https://').nullable().optional(),
+    credit: z.string().trim().max(200).optional(),
+  }), req.body);
+  const p = await Player.findById(req.params.id);
+  if (!p) throw new GameError('Jogador não encontrado.', 404);
+  if (body.url) {
+    p.photo = body.url;
+    p.photoSource = 'manual';
+    p.photoCredit = body.credit || undefined;
+    p.photoSourceUrl = undefined;
+  } else {
+    p.photo = undefined;
+    p.photoSource = undefined;
+    p.photoCredit = undefined;
+    p.photoSourceUrl = undefined;
+    p.photoCheckedAt = undefined; // a busca automática tenta de novo
+  }
+  await p.save();
+  res.json({ ok: true, photo: p.photo ?? null, photoSource: p.photoSource ?? null });
 }));
 
 r.post('/rodadas/rebuild', ah(async (_req, res) => res.json({ rodadas: await rebuildRodadas() })));

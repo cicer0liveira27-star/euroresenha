@@ -86,7 +86,12 @@ export async function upsertPlayerFromLine(
   player.name = line.name || player.name;
   if (line.fullName) player.fullName = line.fullName;
   player.normName = normalizeName(player.fullName || player.name);
-  if (line.photo) player.photo = line.photo;
+  if (line.photo && player.photoSource !== 'manual') {
+    player.photo = line.photo;
+    player.photoSource = 'highlightly';
+    player.photoCredit = undefined;
+    player.photoSourceUrl = undefined;
+  }
   // clube/nº da camisa só mudam se esta partida for a mais recente (transferências)
   if (!player.lastSeenAt || seenAt >= player.lastSeenAt) {
     player.club = clubId;

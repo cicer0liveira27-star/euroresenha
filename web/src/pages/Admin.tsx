@@ -28,13 +28,14 @@ const OPS = [
   { op: 'partidas-estatisticas', title: '2. Partidas na Highlightly', desc: 'Liga os jogos à Highlightly para buscar estatísticas (~5 req por liga).' },
   { op: 'estatisticas', title: '3. Estatísticas e jogadores', desc: 'Box-score das partidas encerradas: cria/atualiza jogadores, clubes atuais e pontos (2 req por partida).', max: true },
   { op: 'perfis', title: '4. Perfis dos jogadores', desc: 'Nascimento, nacionalidade, pé, altura, posição detalhada, valor de mercado, lesões e saída das 5 ligas (1 req por jogador).', max: true },
-  { op: 'rotina', title: 'Rotina completa (automática)', desc: 'Executa 1→4 dentro do limite diário. Roda sozinha todo dia às 03:10 (Brasília) com AUTO_SYNC=true.' },
+  { op: 'fotos', title: '5. Fotos (Wikimedia Commons)', desc: 'Busca no Wikidata/Commons fotos com licença livre (CC0, CC BY, CC BY-SA, domínio público) para quem está sem foto, com crédito do autor. Não usa a cota da Highlightly.', max: true },
+  { op: 'rotina', title: 'Rotina completa (automática)', desc: 'Executa 1→5 dentro do limite diário. Roda sozinha todo dia às 03:10 (Brasília) com AUTO_SYNC=true.' },
 ];
 
 function SyncTab() {
   const { data, error, reload } = useApi('/admin/status');
   const toast = useToast();
-  const [max, setMax] = useState<Record<string, number>>({ estatisticas: 20, perfis: 20 });
+  const [max, setMax] = useState<Record<string, number>>({ estatisticas: 20, perfis: 20, fotos: 60 });
   const [mapId, setMapId] = useState<Record<string, string>>({});
   useEffect(() => { const t = setInterval(reload, 5000); return () => clearInterval(t); }, [reload]);
   if (error) return <ErrorBox error={error} />;

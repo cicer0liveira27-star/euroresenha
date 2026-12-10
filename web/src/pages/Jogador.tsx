@@ -1,11 +1,15 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
 import { age, cr, dt, LEAGUE_NAME, money, NI, or, POS_LABEL, pts } from '../lib/format';
 import { Empty, ErrorBox, Img, Loading, PosChip, Section, Stat, StatusChip } from '../components/ui';
 
 export default function Jogador() {
   const { id } = useParams();
-  const { data, loading, error } = useApi(`/players/${id}`);
+  const { user } = useAuth();
+  const { data, loading, error, reload } = useApi(`/players/${id}`);
   if (loading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   const { player: p, history } = data;
@@ -17,7 +21,14 @@ export default function Jogador() {
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-center gap-5">
-        <Img src={p.photo} alt={p.name} className="h-24 w-24 rounded-2xl" />
+        <figure className="shrink-0">
+          <Img src={p.photo} alt={p.name} className="h-24 w-24 rounded-2xl object-cover object-top" />
+          {p.photo && p.photoCredit && (
+            <figcaption className="mt-1 max-w-[9rem] text-[10px] leading-tight text-mute">
+              Foto: {p.photoSourceUrl ? <a href={p.photoSourceUrl} target="_blank" rel="noreferrer" className="underline">{p.photoCredit}</a> : p.photoCredit}
+            </figcaption>
+          )}
+        </figure>
         <div className="flex-1">
           <h1 className="h-display text-4xl">{p.name}</h1>
           <div className="mt-1 flex items-center gap-2 text-sm text-mute">
@@ -37,6 +48,7 @@ export default function Jogador() {
             {info.map(([k, v]) => <div key={k} className="flex justify-between gap-4 px-4 py-2"><dt className="text-mute">{k}</dt><dd className={`text-right ${v == null || v === '' ? 'text-mute italic' : ''}`}>{or(v)}</dd></div>)}
           </dl>
           <p className="mt-2 text-[11px] text-mute">Perfil atualizado em {p.profileSyncedAt ? dt(p.profileSyncedAt) : NI}.</p>
+          {user?.role === 'admin' && <PhotoAdmin player={p} onSaved={reload} />}
         </Section>
         <Section title="Desempenho por partida" kicker="Histórico">
           {!history.length ? <Empty title="Sem partidas registradas nesta temporada" /> : (
@@ -57,6 +69,39 @@ export default function Jogador() {
           <p className="mt-2 text-[11px] text-mute">Passe o mouse numa linha para ver o detalhamento da pontuação. <Link to="/mercado" className="underline">Voltar ao mercado</Link></p>
         </Section>
       </div>
+    </div>
+  );
+}
+
+const SOURCE_LABEL: Record<string, string> = { highlightly: 'Highlightly', wikimedia: 'Wikimedia Commons (licença livre)', manual: 'definida pelo admin' };
+
+/** Só para admin: colar a URL de uma foto que você tem direito de usar. Fica travada contra o sync. */
+function PhotoAdmin({ player, onSaved }: { player: any; onSaved: () => void }) {
+  const [url, setUrl] = useState(player.photoSource === 'manual' ? player.photo ?? '' : '');
+  const [credit, setCredit] = useState(player.photoSource === 'manual' ? player.photoCredit ?? '' : '');
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async (u: string | null) => {
+    setBusy(true); setMsg(null);
+    try {
+      await api(`/admin/players/${player._id}/foto`, { method: 'PUT', body: { url: u, credit: u ? credit : undefined } });
+      setMsg(u ? 'Foto salva.' : 'Foto removida; a busca automática tenta de novo.');
+      if (!u) { setUrl(''); setCredit(''); }
+      onSaved();
+    } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card mt-4 space-y-2 p-4 text-sm">
+      <p className="text-[11px] uppercase tracking-wide text-mute">Admin · Foto do jogador</p>
+      <p className="text-xs text-mute">Origem atual: {player.photo ? SOURCE_LABEL[player.photoSource] ?? 'fonte de dados' : 'sem foto (mostra iniciais)'}</p>
+      <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… (imagem que você tem direito de usar)" className="input w-full" />
+      <input value={credit} onChange={(e) => setCredit(e.target.value)} placeholder="Crédito (ex.: Foto: Clube X / autor · licença)" className="input w-full" maxLength={200} />
+      <div className="flex gap-2">
+        <button className="btn-primary" disabled={busy || !url.trim()} onClick={() => save(url.trim())}>Salvar foto</button>
+        {player.photo && <button className="btn-ghost" disabled={busy} onClick={() => save(null)}>Remover</button>}
+      </div>
+      {msg && <p className="text-xs text-mute">{msg}</p>}
+      <p className="text-[11px] text-mute">A foto manual não é sobrescrita pelas sincronizações.</p>
     </div>
   );
 }
