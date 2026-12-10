@@ -180,11 +180,13 @@ const fantasyTeamSchema = new Schema(
     owner: { type: Schema.Types.ObjectId, ref: 'User', unique: true },
     name: { type: String, required: true, trim: true },
     crest: { shape: String, primary: String, secondary: String, initials: String },
+    kit: { pattern: String, primary: String, secondary: String, tertiary: String, collar: String, sponsor: String },
     budget: Number,
     squad: [{ type: Schema.Types.ObjectId, ref: 'Player' }],
     formation: { type: String, default: '4-3-3' },
     starters: [{ type: Schema.Types.ObjectId, ref: 'Player' }],
     captain: { type: Schema.Types.ObjectId, ref: 'Player' },
+    lineupValid: { type: Boolean, default: false }, // escalação passou na validação completa ao ser salva
     totalPoints: { type: Number, default: 0 },
   },
   { timestamps: true },

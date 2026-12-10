@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeftRight, CalendarDays, Flag, House, ListOrdered, LogOut, MoreHorizontal, Settings, Shirt, Trophy, UserRound, X,
+  ArrowLeftRight, CalendarDays, Download, Share, Flag, House, ListOrdered, LogOut, MoreHorizontal, Settings, Shirt, Trophy, UserRound, X,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
+import { useInstall } from '../lib/pwa';
 
 interface NavItem { to: string; label: string; icon: LucideIcon; end?: boolean }
 interface NavGroup { heading?: string; items: NavItem[] }
@@ -39,6 +40,13 @@ function MarketPill({ open, long }: { open?: boolean; long?: boolean }) {
       {long ? `Mercado ${open ? 'aberto' : 'fechado'}` : open ? 'Aberto' : 'Fechado'}
     </span>
   );
+}
+
+function InstallButton({ compact }: { compact?: boolean }) {
+  const { canInstall, iosHint, install } = useInstall();
+  if (canInstall) return <button onClick={install} className={`btn-ghost w-full ${compact ? 'py-1.5 text-xs' : ''}`}><Download className="h-4 w-4" />Instalar app</button>;
+  if (iosHint) return <p className="flex items-center gap-2 rounded-xl border border-white/8 p-2.5 text-xs text-mute"><Share className="h-4 w-4 shrink-0" />Para instalar: toque em Compartilhar e depois em “Adicionar à Tela de Início”.</p>;
+  return null;
 }
 
 function SideLink({ n }: { n: NavItem }) {
@@ -95,6 +103,7 @@ export function Layout() {
         </nav>
 
         <div className="mt-4 space-y-3 border-t border-white/6 pt-4">
+          <InstallButton compact />
           <div className="flex items-center justify-between px-2 text-xs">
             <span className="text-mute">Mercado</span>
             <MarketPill open={meta?.marketOpen} />
@@ -113,11 +122,11 @@ export function Layout() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/6 bg-pitch-950/85 px-4 py-3 backdrop-blur md:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/6 bg-pitch-950/85 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] backdrop-blur md:hidden">
           <div className="h-display text-2xl">Euro<span className="text-flood">Resenha</span></div>
           <MarketPill open={meta?.marketOpen} long />
         </header>
-        <main className="flex-1 px-4 pb-28 pt-6 md:px-10 md:pb-10 md:pt-8"><Outlet /></main>
+        <main className="flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6 md:px-10 md:pb-10 md:pt-8"><Outlet /></main>
         <footer className="border-t border-white/6 px-4 pb-24 pt-4 text-[11px] text-mute md:px-10 md:pb-6">
           {(meta?.attribution ?? []).join(' · ')} · Horários no fuso de Brasília.
         </footer>
@@ -126,12 +135,17 @@ export function Layout() {
       {/* Barra inferior (celular) */}
       <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-white/8 bg-pitch-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {mobileMain.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `flex flex-col items-center gap-1 py-2.5 text-[10px] font-semibold ${isActive ? 'text-flood' : 'text-mute'}`}>
-            <n.icon className="h-5 w-5" strokeWidth={1.75} />{n.label}
+          <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `flex min-h-14 flex-col items-center justify-center gap-1 py-2 text-[10px] font-semibold ${isActive ? 'text-flood' : 'text-mute'}`}>
+            {({ isActive }) => (
+              <>
+                <span className={`grid h-7 w-12 place-items-center rounded-full transition-colors ${isActive ? 'bg-flood/15' : ''}`}><n.icon className="h-5 w-5" strokeWidth={isActive ? 2.25 : 1.75} /></span>
+                {n.label}
+              </>
+            )}
           </NavLink>
         ))}
-        <button aria-expanded={moreOpen} aria-controls="mais-menu" onClick={() => setMoreOpen((v) => !v)} className={`flex flex-col items-center gap-1 py-2.5 text-[10px] font-semibold ${moreActive || moreOpen ? 'text-flood' : 'text-mute'}`}>
-          <MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />Mais
+        <button aria-expanded={moreOpen} aria-controls="mais-menu" onClick={() => setMoreOpen((v) => !v)} className={`flex min-h-14 flex-col items-center justify-center gap-1 py-2 text-[10px] font-semibold ${moreActive || moreOpen ? 'text-flood' : 'text-mute'}`}>
+          <span className={`grid h-7 w-12 place-items-center rounded-full transition-colors ${moreActive || moreOpen ? 'bg-flood/15' : ''}`}><MoreHorizontal className="h-5 w-5" strokeWidth={1.75} /></span>Mais
         </button>
       </nav>
 
@@ -153,6 +167,7 @@ export function Layout() {
                 </NavLink>
               ))}
             </div>
+            <div className="mt-3"><InstallButton /></div>
             <button onClick={signOut} className="btn-danger mt-3 w-full"><LogOut className="h-4 w-4" />Sair</button>
           </div>
         </div>

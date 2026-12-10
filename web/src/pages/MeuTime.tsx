@@ -5,6 +5,9 @@ import { useApi, useToast } from '../lib/hooks';
 import { cr, dt, NI, POS_LABEL, pts } from '../lib/format';
 import { Crest, Empty, Img, Loading, PosChip, Section, Stat, StatusChip, Toast } from '../components/ui';
 import { Pitch } from '../components/Pitch';
+import { Kit } from '../components/Kit';
+import { KitEditor } from '../components/KitEditor';
+import { DEFAULT_KIT, type Kit as KitT } from '../lib/kit';
 
 const ORDER = ['GOL', 'ZAG', 'LAT', 'MEI', 'ATA'];
 
@@ -23,17 +26,27 @@ export function CrestEditor({ value, onChange }: { value: any; onChange: (v: any
 function CreateTeam({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('');
   const [crest, setCrest] = useState({ shape: 'escudo', primary: '#0b3d2e', secondary: '#d9ff4a', initials: 'ER' });
+  const [kit, setKit] = useState<KitT>(DEFAULT_KIT);
   const [err, setErr] = useState<string | null>(null);
   const submit = async () => {
-    try { await api('/team', { method: 'POST', body: { name, crest } }); onDone(); } catch (e) { setErr((e as Error).message); }
+    try { await api('/team', { method: 'POST', body: { name, crest, kit } }); onDone(); } catch (e) { setErr((e as Error).message); }
   };
   return (
-    <div className="card mx-auto max-w-xl p-6">
-      <h1 className="h-display text-3xl">Crie seu time</h1>
-      <div className="mt-4"><label className="label">Nome do time</label><input className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Resenha FC" /></div>
-      <div className="mt-4"><CrestEditor value={crest} onChange={setCrest} /></div>
-      {err && <p className="mt-3 text-sm text-coral">{err}</p>}
-      <button className="btn-primary mt-5" disabled={name.trim().length < 3 || !crest.initials} onClick={submit}>Criar time</button>
+    <div className="mx-auto max-w-4xl space-y-5">
+      <div>
+        <div className="text-[11px] font-bold uppercase tracking-[0.25em] text-flood">Fundação do clube</div>
+        <h1 className="h-display text-4xl">Crie seu time</h1>
+      </div>
+      <div className="card space-y-4 p-5">
+        <div><label className="label" htmlFor="tn">Nome do time</label><input id="tn" className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Resenha FC" /></div>
+        <div><div className="label">Escudo</div><CrestEditor value={crest} onChange={setCrest} /></div>
+      </div>
+      <div className="card p-5">
+        <h2 className="h-display mb-4 text-2xl">Uniforme e patrocínio</h2>
+        <KitEditor value={kit} onChange={setKit} badge={crest.initials} />
+      </div>
+      {err && <p role="alert" className="text-sm text-coral">{err}</p>}
+      <button className="btn-primary w-full py-3 sm:w-auto" disabled={name.trim().length < 3 || !crest.initials} onClick={submit}>Fundar o time</button>
     </div>
   );
 }
@@ -96,6 +109,7 @@ export default function MeuTime() {
     <div>
       <div className="mb-6 flex flex-wrap items-center gap-4">
         <Crest crest={team.crest} size={64} />
+        <Link to="/perfil" title="Editar camisa" className="transition-transform hover:-rotate-3 hover:scale-105"><Kit kit={team.kit} size={60} badge={team.crest?.initials} /></Link>
         <div className="flex-1"><h1 className="h-display text-4xl">{team.name}</h1>
           <p className="text-sm text-mute">{marketOpen ? `Mercado aberto${data.nextRodada?.lockAt ? ` · fecha ${dt(data.nextRodada.lockAt)}` : ''}` : 'Mercado fechado — rodada em andamento'}</p></div>
         <Link to="/mercado" className="btn-primary">Ir ao mercado</Link>
@@ -115,7 +129,7 @@ export default function MeuTime() {
               <button className="btn-ghost" disabled={!marketOpen} onClick={autoFill}>Auto</button>
               <button className="btn-primary" disabled={!marketOpen} onClick={save}>Salvar</button>
             </div>}>
-            <Pitch starters={starters.map((id) => byId.get(id)).filter(Boolean)} captain={captain} live={!marketOpen ? data.live : undefined} onPick={(p) => marketOpen && toggle(p._id)} onCaptain={marketOpen ? (p) => setCaptain(p._id) : undefined} />
+            <Pitch kit={team.kit} starters={starters.map((id) => byId.get(id)).filter(Boolean)} captain={captain} live={!marketOpen ? data.live : undefined} onPick={(p) => marketOpen && toggle(p._id)} onCaptain={marketOpen ? (p) => setCaptain(p._id) : undefined} />
             <div className="mt-3 flex flex-wrap gap-2 text-xs">
               {ORDER.map((pos) => <span key={pos} className={`chip ${countPos(pos) === (need[pos] ?? 0) ? 'bg-flood/15 text-flood' : 'bg-white/5 text-mute'}`}>{pos} {countPos(pos)}/{need[pos] ?? 0}</span>)}
               <span className="chip bg-white/5 text-mute">Capitão ×{meta?.rules?.captainMultiplier ?? 2}: {captain ? byId.get(captain)?.name : NI}</span>

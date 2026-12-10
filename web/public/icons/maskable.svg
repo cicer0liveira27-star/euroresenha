@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#0a1a14"/>
+  <g transform="translate(77 77) scale(0.7)">
+    <path d="M168 120 L208 100 Q256 136 304 100 L344 120 L428 176 L396 244 L360 224 L360 404 Q256 426 152 404 L152 224 L116 244 L84 176 Z" fill="#d9ff4a" stroke="#06110d" stroke-width="10" stroke-linejoin="round"/>
+    <path d="M208 100 Q256 150 304 100" fill="none" stroke="#06110d" stroke-width="14" stroke-linecap="round"/>
+    <text x="256" y="338" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="118" fill="#0a1a14">ER</text>
+  </g>
+</svg>

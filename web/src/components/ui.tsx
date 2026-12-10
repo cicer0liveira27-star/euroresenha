@@ -1,10 +1,15 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Inbox, type LucideIcon } from 'lucide-react';
 import { NI, POS_COLOR, STATUS_COLOR, STATUS_LABEL } from '../lib/format';
 
+const initialsOf = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
+
+/** Foto com fallback: sem URL ou se a imagem falhar, mostra as iniciais (ou o `fallback`). */
 export function Img({ src, alt, className = '', fallback }: { src?: string | null; alt: string; className?: string; fallback?: ReactNode }) {
-  if (!src) return <div className={`grid place-items-center bg-pitch-700 text-mute ${className}`} aria-label={alt}>{fallback ?? alt.slice(0, 2).toUpperCase()}</div>;
-  return <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className={`object-cover ${className}`} onError={(e) => ((e.currentTarget.style.visibility = 'hidden'))} />;
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [src]);
+  if (!src || broken) return <div className={`grid place-items-center overflow-hidden bg-pitch-700 text-xs font-bold text-mute ${className}`} role={alt ? 'img' : undefined} aria-label={alt || undefined}>{fallback ?? initialsOf(alt)}</div>;
+  return <img src={src} alt={alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={`${/\bobject-(contain|fill|none)\b/.test(className) ? '' : 'object-cover object-top'} ${className}`} onError={() => setBroken(true)} />;
 }
 
 export const PosChip = ({ pos }: { pos?: string | null }) => <span className={`chip ${POS_COLOR[pos ?? ''] ?? 'bg-white/5 text-mute'}`}>{pos ?? NI}</span>;

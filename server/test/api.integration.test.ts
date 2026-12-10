@@ -32,13 +32,16 @@ describe.skipIf(!mongo)('API EuroResenha (integração)', () => {
     const club2 = await M.Club.create({ name: 'Clube Teste B', leagueKey: 'PL', normName: 'teste b' });
     const club3 = await M.Club.create({ name: 'Clube Teste C', leagueKey: 'SA', normName: 'teste c' });
     const club4 = await M.Club.create({ name: 'Clube Teste D', leagueKey: 'BL1', normName: 'teste d' });
-    const clubs = [club, club2, club3, club4];
+    const club5 = await M.Club.create({ name: 'Clube Teste E', leagueKey: 'PD', normName: 'teste e' });
+    const club6 = await M.Club.create({ name: 'Clube Teste F', leagueKey: 'FL1', normName: 'teste f' });
+    // 6 clubes: a escalação de teste fica dentro do limite de 3 jogadores por clube
+    const clubs = [club, club2, club3, club4, club5, club6];
     const mk = (name: string, position: string, i: number) =>
-      M.Player.create({ name, position, club: clubs[i % 4]._id, leagueKey: clubs[i % 4].leagueKey, price: 5, active: true, status: 'ativo', priceSetAt: new Date() });
+      M.Player.create({ name, position, club: clubs[i % clubs.length]._id, leagueKey: clubs[i % clubs.length].leagueKey, price: 5, active: true, status: 'ativo', priceSetAt: new Date() });
     const plan: [string, number][] = [['GOL', 2], ['ZAG', 4], ['LAT', 3], ['MEI', 5], ['ATA', 4]];
     let i = 0;
     for (const [pos, n] of plan) for (let k = 0; k < n; k++) ids[`${pos}${k}`] = String((await mk(`${pos} ${k}`, pos, i++))._id);
-    ids.caro = String((await M.Player.create({ name: 'Caro', position: 'ATA', club: club._id, leagueKey: 'PL', price: 99, active: true, priceSetAt: new Date() }))._id);
+    ids.caro = String((await M.Player.create({ name: 'Caro', position: 'ATA', club: club._id, leagueKey: 'PL', price: 150, active: true, priceSetAt: new Date() }))._id);
     ids.club = String(club._id);
     // partida e rodada futura (mercado aberto)
     const kickoff = new Date(Date.now() + 3 * 24 * 3600 * 1000);
@@ -79,6 +82,17 @@ describe.skipIf(!mongo)('API EuroResenha (integração)', () => {
     const r = await request(app).post('/api/team').set('Authorization', `Bearer ${token}`).send({ name: 'Resenha FC', crest: { shape: 'escudo', primary: '#0B3D2E', secondary: '#F2C94C', initials: 'RFC' } });
     expect(r.status).toBe(201);
     expect(r.body.team.budget).toBe(100);
+    expect(r.body.team.kit.sponsor).toBeTruthy(); // camisa padrão já vem com patrocínio
+  });
+
+  it('camisa: salva modelo e patrocínio, recusa opção inexistente', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const kit = { pattern: 'xadrez', primary: '#111111', secondary: '#FFFFFF', tertiary: '#D9FF4A', collar: 'polo', sponsor: 'funeraria-deus-te-chama' };
+    const ok = await request(app).patch('/api/team').set(auth).send({ kit });
+    expect(ok.status).toBe(200);
+    expect(ok.body.team.kit).toMatchObject(kit);
+    const ruim = await request(app).patch('/api/team').set(auth).send({ kit: { ...kit, sponsor: 'patrocinio-de-verdade' } });
+    expect(ruim.status).toBe(400);
   });
 
   it('mercado: filtros e compra/venda com créditos', async () => {
@@ -121,6 +135,20 @@ describe.skipIf(!mongo)('API EuroResenha (integração)', () => {
     expect(ok.body.validation).toEqual({ ok: true, errors: [] });
   });
 
+  it('compras simultâneas não burlam o saldo', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const before = await M.FantasyTeam.findOne({ name: 'Resenha FC' }).lean();
+    expect(before!.budget).toBe(40);
+    const clubX = await M.Club.create({ name: 'Clube Teste X', leagueKey: 'FL1', normName: 'teste x' });
+    const mk = (name: string) => M.Player.create({ name, position: 'ZAG', club: clubX._id, leagueKey: 'FL1', price: 25, active: true, status: 'ativo', priceSetAt: new Date() });
+    const [a, b] = await Promise.all([mk('ZAG caro A'), mk('ZAG caro B')]);
+    const rs = await Promise.all([a, b].map((p) => request(app).post(`/api/team/buy/${p._id}`).set(auth)));
+    expect(rs.filter((r) => r.status === 200)).toHaveLength(1);
+    const after = await M.FantasyTeam.findOne({ name: 'Resenha FC' }).lean();
+    expect(after!.budget).toBe(15);
+    expect(after!.squad).toHaveLength(before!.squad.length + 1);
+  });
+
   it('ligas privadas por convite e ranking', async () => {
     const auth = { Authorization: `Bearer ${token}` };
     const l = await request(app).post('/api/leagues').set(auth).send({ name: 'Liga da Resenha', type: 'privada' });
@@ -144,11 +172,17 @@ describe.skipIf(!mongo)('API EuroResenha (integração)', () => {
     await rebuildRodadas();
     await M.PlayerMatchStat.create({ player: ids.ATA0, match: match!._id, kickoff: match!.kickoff, minutes: 90, goals: 1, points: 7 });
     await M.PlayerMatchStat.create({ player: ids.MEI0, match: match!._id, kickoff: match!.kickoff, minutes: 90, points: 2 });
+    // a fonte reclassifica um titular depois da escalação salva: o time não pode zerar por isso
+    await M.Player.updateOne({ _id: ids.MEI1 }, { $set: { position: 'ATA' } });
+    // execuções simultâneas (cron + admin) não podem aplicar a valorização duas vezes
+    await Promise.all([processRodadas(), processRodadas()]);
     await processRodadas();
     const rd = await M.Rodada.findOne({ number: 1 });
     expect(rd!.status).toBe('pontuada');
     const team = await M.FantasyTeam.findOne({ name: 'Resenha FC' });
     expect(team!.totalPoints).toBe(16); // capitão 7×2 + 2
+    const ata0 = await M.Player.findById(ids.ATA0).lean();
+    expect(ata0!.price).toBe(5.5); // +0,5 uma única vez
   });
 
   it('mercado fecha durante a rodada', async () => {

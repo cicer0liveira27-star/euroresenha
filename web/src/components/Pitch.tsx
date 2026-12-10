@@ -1,4 +1,6 @@
 import { Img } from './ui';
+import { Kit } from './Kit';
+import type { Kit as KitT } from '../lib/kit';
 import { pts } from '../lib/format';
 
 export interface PitchPlayer { _id: string; name: string; photo?: string; position?: string; club?: { shortName?: string; name?: string } | null }
@@ -6,7 +8,7 @@ export interface PitchPlayer { _id: string; name: string; photo?: string; positi
 const ROWS = ['ATA', 'MEI', 'LAT_ZAG', 'GOL'] as const;
 
 /** Campo com os titulares dispostos pela formação. Laterais ficam nas pontas da linha de defesa. */
-export function Pitch({ starters, captain, live, onPick, onCaptain }: { starters: PitchPlayer[]; captain?: string | null; live?: Record<string, number>; onPick?: (p: PitchPlayer) => void; onCaptain?: (p: PitchPlayer) => void }) {
+export function Pitch({ starters, captain, live, onPick, onCaptain, kit }: { kit?: Partial<KitT> | null; starters: PitchPlayer[]; captain?: string | null; live?: Record<string, number>; onPick?: (p: PitchPlayer) => void; onCaptain?: (p: PitchPlayer) => void }) {
   const by = (pos: string) => starters.filter((p) => p.position === pos);
   const lats = by('LAT');
   const defense = [lats[0], ...by('ZAG'), lats[1]].filter(Boolean) as PitchPlayer[];
@@ -22,7 +24,11 @@ export function Pitch({ starters, captain, live, onPick, onCaptain }: { starters
             {rows[r].map((p) => (
               <button key={p._id} type="button" onClick={() => onPick?.(p)} className="group flex w-[72px] flex-col items-center text-center sm:w-24">
                 <div className="relative">
-                  <Img src={p.photo} alt={p.name} className="h-12 w-12 rounded-full border-2 border-white/70 sm:h-14 sm:w-14" />
+                  {p.photo ? (
+                    <div className="rounded-full p-[3px]" style={{ background: `conic-gradient(${kit?.primary ?? '#eef3ee'} 0 50%, ${kit?.secondary ?? '#eef3ee'} 0)` }}>
+                      <Img src={p.photo} alt={p.name} className="h-12 w-12 rounded-full bg-pitch-800 sm:h-14 sm:w-14" fallback={<Kit kit={kit} size={40} showSponsor={false} />} />
+                    </div>
+                  ) : <Kit kit={kit} size={56} showSponsor={false} title={p.name} />}
                   {captain === p._id && <span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-flood text-[10px] font-black text-pitch-950">C</span>}
                   {live && <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded bg-pitch-950/90 px-1.5 text-[11px] font-bold text-flood">{pts(live[p._id] ?? 0)}</span>}
                 </div>

@@ -4,6 +4,7 @@ import { useApi } from '../lib/hooks';
 import { cr, dt, LEAGUE_FLAG, NI, pts, time } from '../lib/format';
 import { Crest, Empty, Img, Loading, Section, Stat } from '../components/ui';
 import { PlayerCard } from '../components/PlayerCard';
+import { Kit } from '../components/Kit';
 
 export default function Dashboard() {
   const { data: meta } = useApi('/meta');
@@ -35,7 +36,12 @@ export default function Dashboard() {
               )}
             </div>
           </div>
-          {team ? <div className="shrink-0 drop-shadow-[0_8px_24px_rgba(217,255,74,0.15)]"><Crest crest={team.crest} size={80} /></div> : null}
+          {team ? (
+            <div className="flex shrink-0 items-end gap-3">
+              <div className="drop-shadow-[0_8px_24px_rgba(217,255,74,0.15)]"><Crest crest={team.crest} size={72} /></div>
+              <Link to="/perfil" title="Editar camisa" className="drop-shadow-[0_14px_24px_rgba(0,0,0,0.45)] transition-transform hover:-rotate-3 hover:scale-105"><Kit kit={team.kit} size={104} badge={team.crest?.initials} /></Link>
+            </div>
+          ) : null}
         </div>
       </div>
 

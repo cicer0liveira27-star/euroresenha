@@ -5,6 +5,8 @@ import { useApi, useToast } from '../lib/hooks';
 import { dt } from '../lib/format';
 import { Section, Toast } from '../components/ui';
 import { CrestEditor } from './MeuTime';
+import { KitEditor } from '../components/KitEditor';
+import { DEFAULT_KIT } from '../lib/kit';
 
 export default function Perfil() {
   const { user, refresh } = useAuth();
@@ -15,7 +17,7 @@ export default function Perfil() {
   const [pw, setPw] = useState({ currentPassword: '', password: '' });
   const [team, setTeam] = useState<any>(null);
   useEffect(() => { if (user) setName(user.name); }, [user]);
-  useEffect(() => { if (mine?.team) setTeam({ name: mine.team.name, crest: mine.team.crest }); }, [mine]);
+  useEffect(() => { if (mine?.team) setTeam({ name: mine.team.name, crest: mine.team.crest, kit: { ...DEFAULT_KIT, ...(mine.team.kit ?? {}) } }); }, [mine]);
   const run = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast.ok(ok); refresh(); reload(); } catch (e) { toast.err((e as Error).message); } };
   return (
     <div className="grid gap-6 lg:grid-cols-2">
@@ -33,13 +35,18 @@ export default function Perfil() {
         </div>
       </Section>
       {team && (
-        <Section title="Meu time" kicker="Nome e escudo">
-          <div className="card space-y-4 p-4">
-            <div><label className="label">Nome do time</label><input className="input" value={team.name} onChange={(e) => setTeam({ ...team, name: e.target.value })} /></div>
-            <CrestEditor value={team.crest} onChange={(crest) => setTeam({ ...team, crest })} />
-            <button className="btn-primary" onClick={() => run(() => api('/team', { method: 'PATCH', body: team }), 'Time atualizado.')}>Salvar</button>
-          </div>
-        </Section>
+        <div className="lg:col-span-2">
+          <Section title="Meu time" kicker="Nome, escudo, uniforme e patrocínio">
+            <div className="card space-y-5 p-4 md:p-5">
+              <div className="grid gap-4 md:grid-cols-[1fr_auto]">
+                <div><label className="label">Nome do time</label><input className="input" value={team.name} onChange={(e) => setTeam({ ...team, name: e.target.value })} /></div>
+              </div>
+              <div><div className="label">Escudo</div><CrestEditor value={team.crest} onChange={(crest) => setTeam({ ...team, crest })} /></div>
+              <div className="border-t border-white/6 pt-5"><KitEditor value={team.kit} onChange={(kit) => setTeam({ ...team, kit })} badge={team.crest?.initials} /></div>
+              <button className="btn-primary w-full sm:w-auto" onClick={() => run(() => api('/team', { method: 'PATCH', body: team }), 'Time atualizado.')}>Salvar time</button>
+            </div>
+          </Section>
+        </div>
       )}
       <Toast msg={toast.msg} />
     </div>
