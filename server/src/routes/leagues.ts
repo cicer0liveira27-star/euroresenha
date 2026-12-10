@@ -17,7 +17,7 @@ async function teamOf(userId: string) {
 }
 
 /** Classificação: total, por rodada e posição. */
-export async function standings(teamIds: unknown[], rodadaNumber?: number) {
+export async function standings(teamIds: any[], rodadaNumber?: number) {
   const teams = await FantasyTeam.find({ _id: { $in: teamIds } }).populate('owner', 'name').select('name crest totalPoints owner').lean();
   const snaps = await LineupSnapshot.find({ team: { $in: teamIds } }).select('team rodadaNumber points').lean();
   const byTeam = new Map<string, { rodada: number; points: number }[]>();

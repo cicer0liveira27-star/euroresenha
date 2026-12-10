@@ -95,9 +95,9 @@ const ruleSchema = z.object({
   key: z.string(),
   label: z.string(),
   points: z.number().min(-50).max(50),
-  byPosition: z.record(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().min(-50).max(50)).optional(),
+  byPosition: z.partialRecord(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().min(-50).max(50)).optional(),
   per: z.number().int().min(1).max(20).optional(),
-  threshold: z.record(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().int().min(1).max(100)).optional(),
+  threshold: z.partialRecord(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().int().min(1).max(100)).optional(),
   enabled: z.boolean(),
   note: z.string().optional(),
 });
