@@ -8,7 +8,7 @@ import { ah, parse } from '../middleware/errors.js';
 import { usageToday } from '../providers/http.js';
 import { getGameConfig, updateGameConfig } from '../services/gameConfig.js';
 import { rescoreAll } from '../services/players.js';
-import { processRodadas, rebuildRodadas, scoreRodada } from '../services/rodadas.js';
+import { processRodadas, rebuildRodadas, scoreRodada, setRodadaLock } from '../services/rodadas.js';
 import { currentSync, runDailyBudget, syncCalendar, syncMatchStats, syncProfiles, syncStatsMatches } from '../services/sync.js';
 import { GameError } from '../services/fantasy.js';
 import { background } from '../utils/background.js';
@@ -133,6 +133,15 @@ r.post('/rescore', ah(async (_req, res) => {
   const n = await rescoreAll();
   for (const rd of await Rodada.find({ status: { $ne: 'aberta' } })) await scoreRodada(rd, false);
   res.json({ rescored: n });
+}));
+
+r.put('/rodadas/:number/fechamento', ah(async (req, res) => {
+  const body = parse(z.object({ lockAt: z.coerce.date() }), req.body);
+  try {
+    res.json(await setRodadaLock(Number(req.params.number), body.lockAt));
+  } catch (e) {
+    throw new GameError((e as Error).message);
+  }
 }));
 
 r.post('/rodadas/rebuild', ah(async (_req, res) => res.json({ rodadas: await rebuildRodadas() })));

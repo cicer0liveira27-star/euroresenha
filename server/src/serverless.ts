@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { connectDb } from './db/connect.js';
 import { getGameConfig } from './services/gameConfig.js';
 import { processRodadas } from './services/rodadas.js';
+import { runMigrations } from './services/migrations.js';
 import { background } from './utils/background.js';
 
 const app = createApp();
@@ -15,7 +16,7 @@ let lastTick = 0;
  */
 export default async function handler(req: Request, res: Response) {
   try {
-    ready ??= connectDb().then(() => getGameConfig().then(() => undefined));
+    ready ??= connectDb().then(() => getGameConfig()).then(() => runMigrations());
     await ready;
   } catch (e) {
     ready = null;

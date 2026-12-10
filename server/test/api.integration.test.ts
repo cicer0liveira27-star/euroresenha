@@ -192,6 +192,26 @@ describe.skipIf(!mongo)('API EuroResenha (integração)', () => {
     expect(r.status).toBe(423);
   });
 
+  it('admin reabre a rodada e define o horário de fechamento do mercado', async () => {
+    const auth = { Authorization: `Bearer ${adminToken}` };
+    const start = new Date(Date.now() - 2 * 24 * 3600e3);
+    const end = new Date(Date.now() + 4 * 24 * 3600e3);
+    const rd = await M.Rodada.create({ number: 77, start, end, lockAt: new Date(Date.now() - 24 * 3600e3), status: 'fechada' });
+    const team = await M.FantasyTeam.findOne({ name: 'Resenha FC' });
+    await M.LineupSnapshot.create({ team: team!._id, rodada: rd._id, rodadaNumber: 77, points: 50, starters: [] });
+    await M.Rodada.deleteOne({ number: 99 });
+    const lockAt = new Date(Date.now() + 24 * 3600e3);
+    const r = await request(app).put('/api/admin/rodadas/77/fechamento').set(auth).send({ lockAt: lockAt.toISOString() });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ status: 'aberta', reopened: true, snapshotsRemoved: 1 });
+    const saved = await M.Rodada.findOne({ number: 77 });
+    expect(saved!.manual).toBe(true);
+    expect(saved!.start.getTime()).toBe(lockAt.getTime());
+    expect((await M.FantasyTeam.findById(team!._id))!.totalPoints).toBe(16);
+    const sell = await request(app).post(`/api/team/sell/${ids.ATA2}`).set({ Authorization: `Bearer ${token}` });
+    expect(sell.status).toBe(200); // mercado aberto de novo
+  });
+
   it('admin altera regras de pontuação sem mexer no código', async () => {
     const auth = { Authorization: `Bearer ${adminToken}` };
     const cfg = (await request(app).get('/api/admin/config').set(auth)).body;

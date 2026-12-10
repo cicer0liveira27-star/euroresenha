@@ -36,11 +36,11 @@ export async function rebuildRodadas() {
   for (let i = 0; i < list.length; i++) {
     const w = list[i];
     const existing = await Rodada.findOne({ number: i + 1 });
-    if (existing && existing.status !== 'aberta') continue;
+    if (existing && (existing.status !== 'aberta' || existing.manual)) continue;
     await Rodada.updateOne({ number: i + 1 }, { $set: { start: w.start, end: w.end, lockAt: w.lockAt }, $setOnInsert: { status: 'aberta' } }, { upsert: true });
   }
   // remove rodadas abertas que deixaram de existir
-  await Rodada.deleteMany({ number: { $gt: list.length }, status: 'aberta' });
+  await Rodada.deleteMany({ number: { $gt: list.length }, status: 'aberta', manual: { $ne: true } });
   return list.length;
 }
 
@@ -164,4 +164,33 @@ async function runProcessRodadas() {
     const graceOver = now.getTime() - r.end.getTime() > 4 * DAY;
     await scoreRodada(r, pending === 0 || graceOver);
   }
+}
+
+/**
+ * Define manualmente quando o mercado fecha numa rodada. A rodada passa a contar pontos só a partir
+ * desse horário (jogos anteriores, como um jogo remarcado no meio da semana, não pontuam).
+ * Se o novo horário ainda não chegou e a rodada já tinha fechado, ela reabre: as escalações
+ * congeladas são descartadas e os totais dos times recalculados.
+ */
+export async function setRodadaLock(number: number, lockAt: Date) {
+  const r = await Rodada.findOne({ number });
+  if (!r) throw new Error(`Rodada ${number} não encontrada.`);
+  if (r.status === 'pontuada') throw new Error(`Rodada ${number} já foi pontuada.`);
+  if (lockAt >= r.end) throw new Error('O fechamento precisa ser antes do fim da rodada.');
+  const reopen = lockAt > new Date();
+  r.lockAt = lockAt;
+  r.start = lockAt;
+  r.manual = true;
+  let removed = 0;
+  if (reopen && r.status === 'fechada') {
+    r.status = 'aberta';
+    removed = (await LineupSnapshot.deleteMany({ rodada: r._id })).deletedCount ?? 0;
+    const teams = await FantasyTeam.find().select('_id');
+    for (const t of teams) {
+      const [agg] = await LineupSnapshot.aggregate([{ $match: { team: t._id } }, { $group: { _id: null, p: { $sum: '$points' } } }]);
+      await FantasyTeam.updateOne({ _id: t._id }, { $set: { totalPoints: Math.round((agg?.p ?? 0) * 10) / 10 } });
+    }
+  }
+  await r.save();
+  return { number, lockAt, status: r.status, reopened: reopen, snapshotsRemoved: removed };
 }

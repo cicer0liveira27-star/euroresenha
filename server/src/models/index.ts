@@ -154,6 +154,7 @@ const rodadaSchema = new Schema(
     end: { type: Date, required: true },
     lockAt: Date, // mercado fecha no 1º jogo da rodada
     status: { type: String, enum: ['aberta', 'fechada', 'pontuada'], default: 'aberta' },
+    manual: { type: Boolean, default: false }, // horário definido pelo admin: o recálculo automático não mexe
   },
   { timestamps: true },
 );
@@ -260,3 +261,7 @@ export const ApiUsage = mongoose.model('ApiUsage', apiUsageSchema);
 const providerMapSchema = new Schema({ provider: String, kind: String, key: String, externalId: Number, label: String });
 providerMapSchema.index({ provider: 1, kind: 1, key: 1 }, { unique: true });
 export const ProviderMap = mongoose.model('ProviderMap', providerMapSchema);
+
+/** Ajustes de dados que rodam uma única vez (ex.: correção de uma rodada). */
+const migrationSchema = new Schema({ key: { type: String, unique: true }, ranAt: Date, result: Schema.Types.Mixed });
+export const Migration = mongoose.model('Migration', migrationSchema);

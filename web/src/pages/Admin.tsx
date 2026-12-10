@@ -69,6 +69,7 @@ function SyncTab() {
           <button className="btn-ghost" onClick={async () => { await api('/admin/rodadas/process', { method: 'POST' }); toast.ok('Rodadas processadas.'); }}>Fechar/pontuar rodadas agora</button>
         </div>
       </Section>
+      <RodadaLock onDone={(t) => toast.ok(t)} onError={(t) => toast.err(t)} />
       <Section title="Por liga" kicker="Cobertura">
         <div className="card overflow-x-auto"><table className="w-full min-w-[640px] text-sm">
           <thead className="text-left text-[11px] uppercase text-mute"><tr><th className="p-3">Liga</th><th>Clubes</th><th>Jogadores</th><th>Partidas</th><th>Ligadas à Highlightly</th><th>ID Highlightly</th></tr></thead>
@@ -235,6 +236,36 @@ function UsersTab() {
         </div>
       ))}</div>
       <Toast msg={toast.msg} />
+    </Section>
+  );
+}
+
+/** Horário de fechamento do mercado de uma rodada (horário de Brasília). */
+function RodadaLock({ onDone, onError }: { onDone: (t: string) => void; onError: (t: string) => void }) {
+  const { data: rodadas, reload } = useApi<any[]>('/rodadas');
+  const [n, setN] = useState('');
+  const [when, setWhen] = useState('');
+  const editable = (rodadas ?? []).filter((r) => r.status !== 'pontuada');
+  const save = async () => {
+    try {
+      // campo datetime-local = horário de Brasília (UTC−3, sem horário de verão)
+      const r = await api(`/admin/rodadas/${n}/fechamento`, { method: 'PUT', body: { lockAt: `${when}:00-03:00` } });
+      onDone(`Rodada ${r.number}: mercado fecha ${dt(r.lockAt)}${r.reopened ? ' — mercado reaberto' : ''}.`);
+      reload();
+    } catch (e) { onError((e as Error).message); }
+  };
+  return (
+    <Section title="Fechamento do mercado" kicker="Por rodada · horário de Brasília">
+      <div className="card flex flex-wrap items-end gap-3 p-4">
+        <div><label className="label">Rodada</label>
+          <select className="input w-56" value={n} onChange={(e) => setN(e.target.value)}>
+            <option value="">Escolha…</option>
+            {editable.map((r) => <option key={r.number} value={r.number}>{`Rodada ${r.number} · fecha ${dt(r.lockAt)}${r.manual ? ' (manual)' : ''}`}</option>)}
+          </select></div>
+        <div><label className="label">Fecha em</label><input type="datetime-local" className="input w-56" value={when} onChange={(e) => setWhen(e.target.value)} /></div>
+        <button className="btn-primary" disabled={!n || !when} onClick={save}>Salvar</button>
+        <p className="w-full text-xs text-mute">A rodada passa a contar pontos a partir desse horário. Se o horário ainda não chegou, o mercado reabre e as escalações congeladas dessa rodada são descartadas.</p>
+      </div>
     </Section>
   );
 }
