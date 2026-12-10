@@ -48,7 +48,7 @@ export default function Jogador() {
             {info.map(([k, v]) => <div key={k} className="flex justify-between gap-4 px-4 py-2"><dt className="text-mute">{k}</dt><dd className={`text-right ${v == null || v === '' ? 'text-mute italic' : ''}`}>{or(v)}</dd></div>)}
           </dl>
           <p className="mt-2 text-[11px] text-mute">Perfil atualizado em {p.profileSyncedAt ? dt(p.profileSyncedAt) : NI}.</p>
-          {user?.role === 'admin' && <PhotoAdmin player={p} onSaved={reload} />}
+          {user?.role === 'admin' && <><PositionAdmin player={p} onSaved={reload} /><PhotoAdmin player={p} onSaved={reload} /></>}
         </Section>
         <Section title="Desempenho por partida" kicker="Histórico">
           {!history.length ? <Empty title="Sem partidas registradas nesta temporada" /> : (
@@ -102,6 +102,37 @@ function PhotoAdmin({ player, onSaved }: { player: any; onSaved: () => void }) {
       </div>
       {msg && <p className="text-xs text-mute">{msg}</p>}
       <p className="text-[11px] text-mute">A foto manual não é sobrescrita pelas sincronizações.</p>
+    </div>
+  );
+}
+
+/** Só para admin: corrigir a posição. Fica travada contra o sync até clicar em "Usar a da fonte". */
+function PositionAdmin({ player, onSaved }: { player: any; onSaved: () => void }) {
+  const [pos, setPos] = useState<string>(player.position ?? 'MEI');
+  const [msg, setMsg] = useState<string | null>(null);
+  const save = async (position: string | null) => {
+    setMsg(null);
+    try {
+      await api(`/admin/players/${player._id}/posicao`, { method: 'PUT', body: { position } });
+      setMsg(position ? 'Posição salva e travada.' : 'Destravada: o próximo sync de perfis busca a posição na fonte.');
+      onSaved();
+    } catch (e) { setMsg((e as Error).message); }
+  };
+  return (
+    <div className="card mt-4 space-y-2 p-4 text-sm">
+      <p className="text-[11px] uppercase tracking-wide text-mute">Admin · Posição</p>
+      <p className="text-xs text-mute">
+        {player.positionLocked ? 'Definida pelo admin.' : player.positionDetail ? `Da fonte: ${player.positionDetail}.` : 'Genérica (só a súmula); o perfil ainda não foi buscado.'}
+      </p>
+      <div className="flex gap-2">
+        <select value={pos} onChange={(e) => setPos(e.target.value)} className="input w-auto">
+          {['GOL', 'ZAG', 'LAT', 'MEI', 'ATA'].map((k) => <option key={k} value={k}>{POS_LABEL[k] ?? k}</option>)}
+        </select>
+        <button className="btn-primary" onClick={() => save(pos)}>Salvar</button>
+        {player.positionLocked && <button className="btn-ghost" onClick={() => save(null)}>Usar a da fonte</button>}
+      </div>
+      {msg && <p className="text-xs text-mute">{msg}</p>}
+      <p className="text-[11px] text-mute">Escalações já salvas continuam válidas; a nova posição vale para as próximas trocas.</p>
     </div>
   );
 }

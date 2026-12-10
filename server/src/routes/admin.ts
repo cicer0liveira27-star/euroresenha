@@ -71,6 +71,7 @@ const ops = {
   estatisticas: (n?: number) => syncMatchStats('manual', n ?? 20),
   perfis: (n?: number) => syncProfiles('manual', n ?? 20),
   fotos: (n?: number) => syncPhotos('manual', n ?? 60),
+  posicoes: (n?: number) => syncProfiles('manual', n ?? 50, true),
   rotina: () => runDailyBudget('manual'),
 } as const;
 
@@ -168,6 +169,23 @@ r.put('/players/:id/foto', ah(async (req, res) => {
   }
   await p.save();
   res.json({ ok: true, photo: p.photo ?? null, photoSource: p.photoSource ?? null });
+}));
+
+/** Posição definida pelo admin (trava contra o sync). position null destrava e volta ao que a fonte informar. */
+r.put('/players/:id/posicao', ah(async (req, res) => {
+  if (!/^[a-f0-9]{24}$/.test(req.params.id)) throw new GameError('id inválido');
+  const body = parse(z.object({ position: z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']).nullable() }), req.body);
+  const p = await Player.findById(req.params.id);
+  if (!p) throw new GameError('Jogador não encontrado.', 404);
+  if (body.position) {
+    p.position = body.position;
+    p.positionLocked = true;
+  } else {
+    p.positionLocked = false;
+    p.profileSyncedAt = undefined; // o próximo sync de perfis busca a posição na fonte de novo
+  }
+  await p.save();
+  res.json({ ok: true, position: p.position, positionLocked: p.positionLocked });
 }));
 
 r.post('/rodadas/rebuild', ah(async (_req, res) => res.json({ rodadas: await rebuildRodadas() })));

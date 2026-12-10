@@ -1,4 +1,4 @@
-import { Migration } from '../models/index.js';
+import { Migration, Player } from '../models/index.js';
 import { setRodadaLock } from './rodadas.js';
 
 /** Cada ajuste roda uma única vez por banco; o resultado fica registrado na coleção migrations. */
@@ -8,6 +8,11 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
     // Pedido do dono do jogo: mercado fecha sexta 11/12/2026 às 15:00 de Brasília (18:00 UTC).
     key: '2026-12-10-rodada15-fecha-11-12-15h',
     run: () => setRodadaLock(15, new Date('2026-12-11T18:00:00.000Z')),
+  },
+  {
+    // Informado pelo dono do jogo: Marc Cucurella é lateral esquerdo (a súmula só dizia "Defender").
+    key: '2026-12-10-cucurella-lateral',
+    run: () => Player.updateMany({ normName: /cucurella/ }, { $set: { position: 'LAT', positionLocked: true } }),
   },
 ];
 

@@ -11,7 +11,7 @@ import { nameSimilarity, normalizeName } from '../utils/names.js';
 import { recomputePlayerSeason, ensureInitialPrices } from './players.js';
 import { rebuildRodadas } from './rodadas.js';
 
-export type SyncOperation = 'calendario' | 'partidas-estatisticas' | 'estatisticas' | 'perfis' | 'completa';
+export type SyncOperation = 'calendario' | 'partidas-estatisticas' | 'estatisticas' | 'perfis' | 'posicoes' | 'fotos' | 'completa';
 type Trigger = 'manual' | 'automatico';
 
 let running: string | null = null;
@@ -263,16 +263,22 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
 }
 
 /** 4) Perfis (nascimento, nacionalidade, pé, altura, posição detalhada, valor de mercado, lesão, clube atual). */
-export async function syncProfiles(trigger: Trigger = 'manual', max = 20) {
-  return guarded('perfis', async () => {
+export async function syncProfiles(trigger: Trigger = 'manual', max = 20, onlyGenericPosition = false) {
+  return guarded(onlyGenericPosition ? 'posicoes' : 'perfis', async () => {
     const provider = getStatsProvider();
-    const run = new Run(provider.name, 'perfis', trigger);
+    const run = new Run(provider.name, onlyGenericPosition ? 'posicoes' : 'perfis', trigger);
     await run.start();
     const staleBefore = new Date(Date.now() - 14 * 24 * 3600 * 1000);
     try {
-      const players = await Player.find({ 'externalIds.highlightly': { $exists: true }, $or: [{ profileSyncedAt: null }, { profileSyncedAt: { $lt: staleBefore } }, { status: 'lesionado', profileSyncedAt: { $lt: new Date(Date.now() - 24 * 3600 * 1000) } }] })
-        .sort({ profileSyncedAt: 1, 'seasonStats.minutes': -1 })
-        .limit(max);
+      // A súmula (box-score) só diz "Defender"/"Midfielder"; a posição exata (lateral x zagueiro)
+      // vem do perfil. 'posicoes' busca primeiro quem ainda só tem a posição genérica.
+      const players = onlyGenericPosition
+        ? await Player.find({ 'externalIds.highlightly': { $exists: true }, active: true, positionLocked: { $ne: true }, $or: [{ positionDetail: null }, { positionDetail: '' }], profileSyncedAt: null })
+            .sort({ price: -1, 'seasonStats.minutes': -1 })
+            .limit(max)
+        : await Player.find({ 'externalIds.highlightly': { $exists: true }, $or: [{ profileSyncedAt: null }, { profileSyncedAt: { $lt: staleBefore } }, { status: 'lesionado', profileSyncedAt: { $lt: new Date(Date.now() - 24 * 3600 * 1000) } }] })
+            .sort({ profileSyncedAt: 1, 'seasonStats.minutes': -1 })
+            .limit(max);
       const activeClubs = await Club.find({ active: true }).lean();
       for (const p of players) {
         try {
@@ -294,7 +300,7 @@ export async function syncProfiles(trigger: Trigger = 'manual', max = 20) {
           if (prof.foot) p.foot = prof.foot;
           if (prof.height) p.height = prof.height;
           if (prof.positionDetail) p.positionDetail = prof.positionDetail;
-          if (prof.position) p.position = prof.position;
+          if (prof.position && !p.positionLocked) p.position = prof.position;
           if (prof.marketValue) p.marketValue = prof.marketValue;
           if (prof.activeInjury) {
             p.status = 'lesionado';

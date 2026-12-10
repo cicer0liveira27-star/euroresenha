@@ -102,7 +102,7 @@ export async function upsertPlayerFromLine(
     if (player.status === 'indisponivel') player.status = 'nao_informado';
   }
   // posição detalhada do perfil (ZAG/LAT) tem prioridade sobre a genérica da partida
-  if (line.position && !player.positionDetail) player.position = line.position as any;
+  if (line.position && !player.positionDetail && !player.positionLocked) player.position = line.position as any;
   await player.save();
   return player;
 }
