@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_LICENSE, pickEntity, stripHtml, WikimediaPhotos } from '../src/providers/wikimedia.js';
+import { defenderRole, FREE_LICENSE, pickEntity, stripHtml, WikimediaPhotos } from '../src/providers/wikimedia.js';
 
 // Respostas no formato da API do Wikidata/Commons — fixtures de teste.
 const saka = {
@@ -59,5 +59,20 @@ describe('Wikimedia: licença e crédito', () => {
   it('foto sem licença livre é descartada', async () => {
     const fetcher = async () => new Response(JSON.stringify({ query: { pages: [{ imageinfo: [{ thumburl: 'https://x', descriptionurl: 'https://y', extmetadata: { LicenseShortName: { value: 'Fair use' } } }] }] } }), { status: 200 });
     expect(await new WikimediaPhotos(fetcher as any).fileInfo('X.jpg', 'Q1')).toBeNull();
+  });
+});
+
+describe('Wikidata: lateral x zagueiro (P413)', () => {
+  const labels = new Map([['QLB', ['left-back']], ['QCB', ['centre-back']], ['QDF', ['defender']], ['QWB', ['wing-back']]]);
+  const ent = (...ids: [string, string?][]) => ({ id: 'Q9', claims: { P413: ids.map(([id, rank]) => ({ rank: rank ?? 'normal', mainsnak: { datavalue: { value: { id } } } })) } }) as any;
+  it('lateral esquerdo vira LAT', () => expect(defenderRole(ent(['QLB']), labels)).toEqual({ position: 'LAT', label: 'left-back' }));
+  it('zagueiro central vira ZAG', () => expect(defenderRole(ent(['QCB']), labels).position).toBe('ZAG'));
+  it('"defender" genérico não decide; usa o próximo', () => expect(defenderRole(ent(['QDF'], ['QWB']), labels).position).toBe('LAT'));
+  it('declaração preferida tem prioridade', () => expect(defenderRole(ent(['QLB'], ['QCB', 'preferred']), labels).position).toBe('ZAG'));
+  it('sem P413 = null', () => expect(defenderRole({ id: 'Q1' } as any, labels).position).toBeNull());
+  it('aceita jogador sem foto quando a foto não é exigida', () => {
+    const semFoto = { ...saka, claims: { ...saka.claims, P18: [] } };
+    expect(pickEntity([semFoto] as any, { name: 'Bukayo Saka', birthDate: new Date('2001-09-05') }, teams, false)?.id).toBe('Q1');
+    expect(pickEntity([semFoto] as any, { name: 'Bukayo Saka', birthDate: new Date('2001-09-05') }, teams, true)).toBeNull();
   });
 });

@@ -59,6 +59,8 @@ const playerSchema = new Schema(
     normName: { type: String, index: true },
     photo: String,
     // origem da foto: 'highlightly' (fonte de dados), 'wikimedia' (licença livre) ou 'manual' (admin)
+    wikidataId: String,
+    positionCheckedAt: Date, // última consulta da posição no Wikidata
     positionLocked: { type: Boolean, default: false }, // posição definida pelo admin: o sync não altera
     photoSource: { type: String, enum: ['highlightly', 'wikimedia', 'manual'] },
     photoCredit: String, // crédito exigido pela licença (autor · licença)

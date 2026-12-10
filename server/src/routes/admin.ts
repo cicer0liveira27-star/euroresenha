@@ -9,7 +9,7 @@ import { usageToday } from '../providers/http.js';
 import { getGameConfig, updateGameConfig } from '../services/gameConfig.js';
 import { rescoreAll } from '../services/players.js';
 import { processRodadas, rebuildRodadas, scoreRodada, setRodadaLock } from '../services/rodadas.js';
-import { currentSync, runDailyBudget, syncCalendar, syncMatchStats, syncPhotos, syncProfiles, syncStatsMatches } from '../services/sync.js';
+import { currentSync, runDailyBudget, syncCalendar, syncMatchStats, syncPhotos, syncProfiles, syncWikidataPositions, syncStatsMatches } from '../services/sync.js';
 import { GameError } from '../services/fantasy.js';
 import { background } from '../utils/background.js';
 
@@ -72,6 +72,7 @@ const ops = {
   perfis: (n?: number) => syncProfiles('manual', n ?? 20),
   fotos: (n?: number) => syncPhotos('manual', n ?? 60),
   posicoes: (n?: number) => syncProfiles('manual', n ?? 50, true),
+  'posicoes-wikidata': (n?: number) => syncWikidataPositions('manual', n ?? 100),
   rotina: () => runDailyBudget('manual'),
 } as const;
 

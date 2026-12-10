@@ -29,13 +29,13 @@ const claimIds = (e: WdEntity, p: string) => (e.claims?.[p] ?? []).map((c) => c.
 const sameDay = (a: string | undefined, b: Date) => !!a && a.slice(1, 11) === b.toISOString().slice(0, 10);
 
 /** Escolhe a entidade certa: precisa ser jogador de futebol e bater a data de nascimento ou o clube. */
-export function pickEntity(cands: WdEntity[], q: PhotoQuery, teamLabels: Map<string, string[]>): WdEntity | null {
+export function pickEntity(cands: WdEntity[], q: PhotoQuery, teamLabels: Map<string, string[]>, requireImage = true): WdEntity | null {
   const club = normalizeName(q.clubName ?? '');
   const names = [q.name, q.fullName].filter(Boolean).map((n) => normalizeName(stripAccents(n!)));
   let best: { e: WdEntity; s: number } | null = null;
   for (const e of cands) {
     if (!claimIds(e, 'P106').includes(FOOTBALLER)) continue;
-    if (!e.claims?.P18?.length) continue;
+    if (requireImage && !e.claims?.P18?.length) continue;
     const born = e.claims?.P569?.[0]?.mainsnak?.datavalue?.value?.time as string | undefined;
     const birthOk = q.birthDate ? sameDay(born, q.birthDate) : false;
     if (q.birthDate && born && !birthOk) continue; // data diferente = outra pessoa
@@ -67,7 +67,8 @@ export class WikimediaPhotos {
     return Object.values(r.entities ?? {}).filter((e) => e && e.id);
   }
 
-  async find(q: PhotoQuery): Promise<FoundPhoto | null> {
+  /** Acha o item do Wikidata do jogador (só com data de nascimento ou clube batendo). */
+  async findEntity(q: PhotoQuery, requireImage = true): Promise<{ entity: WdEntity; labels: Map<string, string[]> } | null> {
     const terms = [...new Set([q.fullName, q.name].filter(Boolean) as string[])];
     const ids = new Set<string>();
     for (const t of terms) {
@@ -77,14 +78,28 @@ export class WikimediaPhotos {
     }
     if (!ids.size) return null;
     const cands = await this.entities([...ids], 'labels|aliases|claims');
-    const teamIds = [...new Set(cands.filter((e) => claimIds(e, 'P106').includes(FOOTBALLER)).flatMap((e) => claimIds(e, 'P54')))];
-    const teams = await this.entities(teamIds, 'labels|aliases');
-    const teamLabels = new Map(teams.map((t) => [t.id, [t.labels?.en?.value, t.labels?.pt?.value, ...(t.aliases?.en ?? []).map((a) => a.value)].filter(Boolean) as string[]]));
-    const e = pickEntity(cands, q, teamLabels);
-    if (!e) return null;
-    const file = e.claims!.P18![0]!.mainsnak?.datavalue?.value as string;
+    const footballers = cands.filter((e) => claimIds(e, 'P106').includes(FOOTBALLER));
+    // rótulos dos clubes (P54) e das posições (P413) numa chamada só
+    const refIds = [...new Set(footballers.flatMap((e) => [...claimIds(e, 'P54'), ...claimIds(e, 'P413')]))];
+    const refs = await this.entities(refIds, 'labels|aliases');
+    const labels = new Map(refs.map((t) => [t.id, [t.labels?.en?.value, t.labels?.pt?.value, ...(t.aliases?.en ?? []).map((a) => a.value)].filter(Boolean) as string[]]));
+    const entity = pickEntity(cands, q, labels, requireImage);
+    return entity ? { entity, labels } : null;
+  }
+
+  async find(q: PhotoQuery): Promise<FoundPhoto | null> {
+    const hit = await this.findEntity(q, true);
+    if (!hit) return null;
+    const file = hit.entity.claims!.P18![0]!.mainsnak?.datavalue?.value as string;
     if (!file) return null;
-    return this.fileInfo(file, e.id);
+    return this.fileInfo(file, hit.entity.id);
+  }
+
+  /** Posição em campo (P413) do jogador, só para separar lateral de zagueiro. */
+  async findDefenderRole(q: PhotoQuery): Promise<{ position: 'LAT' | 'ZAG' | null; label?: string; wikidataId?: string } | null> {
+    const hit = await this.findEntity(q, false);
+    if (!hit) return null;
+    return { ...defenderRole(hit.entity, hit.labels), wikidataId: hit.entity.id };
   }
 
   async fileInfo(file: string, wikidataId: string): Promise<FoundPhoto | null> {
@@ -100,4 +115,22 @@ export class WikimediaPhotos {
     if (!url || !info.descriptionurl) return null;
     return { url, license, credit: `${artist} · ${license} · Wikimedia Commons`, sourceUrl: info.descriptionurl, wikidataId };
   }
+}
+
+/**
+ * Lateral ou zagueiro a partir da "posição em campo" (P413). Usa a declaração preferida;
+ * se não houver, a primeira. Rótulos genéricos ("defender") não decidem nada.
+ */
+export function defenderRole(e: WdEntity, labels: Map<string, string[]>): { position: 'LAT' | 'ZAG' | null; label?: string } {
+  const claims = e.claims?.P413 ?? [];
+  const ordered = [...claims.filter((c) => c.rank === 'preferred'), ...claims.filter((c) => c.rank !== 'preferred')];
+  for (const c of ordered) {
+    const id = c.mainsnak?.datavalue?.value?.id as string | undefined;
+    const label = id ? labels.get(id)?.[0] : undefined;
+    if (!label) continue;
+    const l = label.toLowerCase();
+    if (/(left|right|full|wing)[\s-]*back|lateral/.test(l)) return { position: 'LAT', label };
+    if (/(cent(re|er)|central)[\s-]*(back|defender)|sweeper|libero|stopper/.test(l)) return { position: 'ZAG', label };
+  }
+  return { position: null };
 }

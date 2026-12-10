@@ -4,7 +4,8 @@ import { api } from '../lib/api';
 import { useApi, useToast } from '../lib/hooks';
 import { cr, dt, NI, POS_LABEL, pts } from '../lib/format';
 import { Crest, Empty, Img, Loading, PosChip, Section, Stat, StatusChip, Toast } from '../components/ui';
-import { Pitch } from '../components/Pitch';
+import { LineupPitch, type Slot } from '../components/LineupPitch';
+import { SlotPicker } from '../components/SlotPicker';
 import { Kit } from '../components/Kit';
 import { KitEditor } from '../components/KitEditor';
 import { DEFAULT_KIT, type Kit as KitT } from '../lib/kit';
@@ -59,6 +60,8 @@ export default function MeuTime() {
   const [starters, setStarters] = useState<string[]>([]);
   const [captain, setCaptain] = useState<string | null>(null);
   const [validation, setValidation] = useState<{ ok: boolean; errors: string[] } | null>(null);
+  const [slot, setSlot] = useState<Slot | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!data?.team) return;
@@ -78,12 +81,46 @@ export default function MeuTime() {
   if (!data?.team) return <CreateTeam onDone={reload} />;
   const { team, marketOpen } = data;
 
-  const toggle = (id: string) => {
-    const p = byId.get(id);
-    if (!p) return;
-    if (starters.includes(id)) { setStarters(starters.filter((s) => s !== id)); if (captain === id) setCaptain(null); return; }
-    if (countPos(p.position) >= (need[p.position] ?? 0)) return toast.err(`${formation}: já tem ${need[p.position] ?? 0} ${POS_LABEL[p.position]}(s).`);
-    setStarters([...starters, id]);
+  /** Salva na hora (o servidor aceita rascunho incompleto; só pontua se ficar válida). */
+  const persist = async (f: string, s: string[], c: string | null, quiet = true) => {
+    setFormation(f); setStarters(s); setCaptain(c);
+    setSaving(true);
+    try {
+      const r = await api('/team/lineup', { method: 'PUT', body: { formation: f, starters: s, captain: c } });
+      setValidation(r.validation);
+      if (!quiet) r.validation.ok ? toast.ok('Escalação salva e válida!') : toast.err('Salva como rascunho — complete as vagas para pontuar.');
+    } catch (e) { toast.err((e as Error).message); } finally { setSaving(false); }
+  };
+  const place = (sl: Slot, id: string) => {
+    const next = starters.filter((s) => s !== sl.player?._id && s !== id);
+    next.push(id);
+    // quem entra herda a braçadeira se o substituído era o capitão
+    const c = captain && captain === sl.player?._id ? id : captain && next.includes(captain) ? captain : null;
+    persist(formation, next, c);
+    setSlot(null);
+  };
+  const remove = (sl: Slot) => {
+    if (!sl.player) return;
+    persist(formation, starters.filter((s) => s !== sl.player!._id), captain === sl.player._id ? null : captain);
+    setSlot(null);
+  };
+  const buyAndPlace = async (sl: Slot, p: any) => {
+    try {
+      await api(`/team/buy/${p._id}`, { method: 'POST' });
+      const next = starters.filter((s) => s !== sl.player?._id);
+      next.push(p._id);
+      const c = captain === sl.player?._id ? p._id : captain;
+      await persist(formation, next, c);
+      toast.ok(`${p.name} contratado e escalado!`);
+      setSlot(null);
+      reload();
+    } catch (e) { toast.err((e as Error).message); }
+  };
+  const changeFormation = (f: string) => {
+    const n = formations[f] ?? {};
+    const kept: string[] = [];
+    for (const pos of ORDER) kept.push(...starters.filter((id) => byId.get(id)?.position === pos).slice(0, n[pos] ?? 0));
+    persist(f, kept, captain && kept.includes(captain) ? captain : null);
   };
   const autoFill = () => {
     const pick: string[] = [];
@@ -91,19 +128,15 @@ export default function MeuTime() {
       const best = squad.filter((p) => p.position === pos && p.status !== 'indisponivel').sort((a, b) => (b.seasonStats?.avgPoints ?? 0) - (a.seasonStats?.avgPoints ?? 0));
       pick.push(...best.slice(0, need[pos] ?? 0).map((p) => p._id));
     }
-    setStarters(pick);
-    if (!captain || !pick.includes(captain)) setCaptain(pick.sort((a, b) => (byId.get(b)?.seasonStats?.avgPoints ?? 0) - (byId.get(a)?.seasonStats?.avgPoints ?? 0))[0] ?? null);
-  };
-  const save = async () => {
-    try {
-      const r = await api('/team/lineup', { method: 'PUT', body: { formation, starters, captain } });
-      setValidation(r.validation);
-      r.validation.ok ? toast.ok('Escalação salva e válida!') : toast.err('Salva como rascunho — corrija os avisos para pontuar.');
-    } catch (e) { toast.err((e as Error).message); }
+    const cap = captain && pick.includes(captain) ? captain : [...pick].sort((a, b) => (byId.get(b)?.seasonStats?.avgPoints ?? 0) - (byId.get(a)?.seasonStats?.avgPoints ?? 0))[0] ?? null;
+    persist(formation, pick, cap, false);
   };
   const sell = async (id: string) => {
     try { await api(`/team/sell/${id}`, { method: 'POST' }); toast.ok('Jogador vendido.'); reload(); } catch (e) { toast.err((e as Error).message); }
   };
+  const bench = squad.filter((p) => !starters.includes(p._id));
+  const owned = new Set<string>(squad.map((p) => p._id));
+  const totalSlots = Object.values(need).reduce((a, b) => a + b, 0);
 
   return (
     <div>
@@ -121,41 +154,49 @@ export default function MeuTime() {
         <Stat label="Valor do elenco" value={cr(data.squadValue)} />
       </div>
 
-      {squad.length === 0 ? <Empty title="Seu elenco está vazio">Contrate jogadores no mercado: até {meta?.rules?.squad?.maxPlayers} no total, no máximo {meta?.rules?.squad?.maxPerClub} por clube.</Empty> : (
-        <div className="grid gap-6 xl:grid-cols-[1.1fr_1fr]">
-          <Section title="Escalação" kicker={`${starters.length}/11 titulares`} action={
-            <div className="flex gap-2">
-              <select className="input w-28" value={formation} disabled={!marketOpen} onChange={(e) => { setFormation(e.target.value); setStarters([]); }}>{Object.keys(formations).map((f) => <option key={f}>{f}</option>)}</select>
-              <button className="btn-ghost" disabled={!marketOpen} onClick={autoFill}>Auto</button>
-              <button className="btn-primary" disabled={!marketOpen} onClick={save}>Salvar</button>
-            </div>}>
-            <Pitch kit={team.kit} starters={starters.map((id) => byId.get(id)).filter(Boolean)} captain={captain} live={!marketOpen ? data.live : undefined} onPick={(p) => marketOpen && toggle(p._id)} onCaptain={marketOpen ? (p) => setCaptain(p._id) : undefined} />
-            <div className="mt-3 flex flex-wrap gap-2 text-xs">
-              {ORDER.map((pos) => <span key={pos} className={`chip ${countPos(pos) === (need[pos] ?? 0) ? 'bg-flood/15 text-flood' : 'bg-white/5 text-mute'}`}>{pos} {countPos(pos)}/{need[pos] ?? 0}</span>)}
-              <span className="chip bg-white/5 text-mute">Capitão ×{meta?.rules?.captainMultiplier ?? 2}: {captain ? byId.get(captain)?.name : NI}</span>
-            </div>
-            {validation && !validation.ok && <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-coral">{validation.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
-          </Section>
-          <Section title="Elenco" kicker={`${squad.length}/${meta?.rules?.squad?.maxPlayers ?? 15} jogadores`}>
+      <div className="grid gap-6 xl:grid-cols-[1.1fr_1fr]">
+        <Section title="Escalação" kicker={`${starters.length}/${totalSlots || 11} titulares${saving ? ' · salvando…' : ''}`} action={
+          <div className="flex gap-2">
+            <select className="input w-28" aria-label="Formação" value={formation} disabled={!marketOpen} onChange={(e) => changeFormation(e.target.value)}>{Object.keys(formations).map((f) => <option key={f}>{f}</option>)}</select>
+            <button className="btn-ghost" disabled={!marketOpen || !squad.length} onClick={autoFill}>Auto</button>
+          </div>}>
+          <p className="mb-3 text-xs text-mute">{marketOpen ? 'Toque numa vaga para escolher o jogador — do seu elenco ou direto do mercado. Tudo é salvo na hora.' : 'Mercado fechado: rodada em andamento.'}</p>
+          <LineupPitch kit={team.kit} need={need} starters={starters.map((id) => byId.get(id)).filter(Boolean)} captain={captain}
+            live={!marketOpen ? data.live : undefined} disabled={!marketOpen} onSlot={setSlot} />
+          <div className="mt-3 flex flex-wrap gap-2 text-xs">
+            {ORDER.map((pos) => <span key={pos} className={`chip ${countPos(pos) === (need[pos] ?? 0) ? 'bg-flood/15 text-flood' : 'bg-white/5 text-mute'}`}>{pos} {countPos(pos)}/{need[pos] ?? 0}</span>)}
+            <span className="chip bg-white/5 text-mute">Capitão ×{meta?.rules?.captainMultiplier ?? 2}: {captain ? byId.get(captain)?.name : NI}</span>
+            {validation?.ok && <span className="chip bg-flood/15 text-flood">Escalação válida ✓</span>}
+          </div>
+          {validation && !validation.ok && starters.length > 0 && <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-coral">{validation.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
+        </Section>
+        <Section title="Banco e elenco" kicker={`${squad.length}/${meta?.rules?.squad?.maxPlayers ?? 15} no elenco · ${bench.length} fora do time`}>
+          {!squad.length ? <Empty title="Elenco vazio">Toque numa vaga do campo para contratar, ou use o <Link to="/mercado" className="underline">mercado</Link>. Até {meta?.rules?.squad?.maxPlayers} jogadores, no máximo {meta?.rules?.squad?.maxPerClub} por clube.</Empty> : (
             <div className="card divide-y divide-white/6">
-              {ORDER.flatMap((pos) => squad.filter((p) => p.position === pos)).map((p) => {
-                const on = starters.includes(p._id);
-                return (
-                  <div key={p._id} className={`flex items-center gap-3 px-3 py-2 ${on ? 'bg-flood/5' : ''}`}>
-                    <input type="checkbox" aria-label={`Escalar ${p.name}`} className="h-4 w-4 accent-[#d9ff4a]" checked={on} disabled={!marketOpen} onChange={() => toggle(p._id)} />
-                    <Img src={p.photo} alt={p.name} className="h-9 w-9 rounded-lg" />
-                    <div className="min-w-0 flex-1">
-                      <Link to={`/jogador/${p._id}`} className="block truncate text-sm font-semibold hover:text-flood">{p.name} {captain === p._id && <span className="text-flood">(C)</span>}</Link>
-                      <div className="flex items-center gap-1.5 text-[11px] text-mute"><PosChip pos={p.position} /><StatusChip status={p.status} note={p.statusNote} /><span className="truncate">{p.club?.shortName ?? p.club?.name}</span></div>
-                    </div>
-                    <div className="text-right text-xs"><div className="font-bold text-flood">{cr(p.price)}</div><div className="text-mute">méd. {pts(p.seasonStats?.avgPoints ?? 0)}</div></div>
-                    <button className="btn-ghost px-2 py-1 text-xs" disabled={!marketOpen} onClick={() => sell(p._id)}>Vender</button>
+              {ORDER.flatMap((pos) => bench.filter((p) => p.position === pos)).map((p) => (
+                <div key={p._id} className="flex items-center gap-3 px-3 py-2">
+                  <Img src={p.photo} alt={p.name} className="h-9 w-9 rounded-lg" />
+                  <div className="min-w-0 flex-1">
+                    <Link to={`/jogador/${p._id}`} className="block truncate text-sm font-semibold hover:text-flood">{p.name}</Link>
+                    <div className="flex items-center gap-1.5 text-[11px] text-mute"><PosChip pos={p.position} /><StatusChip status={p.status} note={p.statusNote} /><span className="truncate">{p.club?.shortName ?? p.club?.name}</span></div>
                   </div>
-                );
-              })}
+                  <div className="text-right text-xs"><div className="font-bold text-flood">{cr(p.price)}</div><div className="text-mute">méd. {pts(p.seasonStats?.avgPoints ?? 0)}</div></div>
+                  <button className="btn-ghost px-2 py-1 text-xs" disabled={!marketOpen} onClick={() => sell(p._id)}>Vender</button>
+                </div>
+              ))}
+              {!bench.length && <p className="p-3 text-sm text-mute">Todo o elenco está em campo.</p>}
             </div>
-          </Section>
-        </div>
+          )}
+        </Section>
+      </div>
+      {slot && (
+        <SlotPicker slot={slot} marketOpen={marketOpen} budget={team.budget} captain={captain} owned={owned}
+          bench={bench.filter((p) => p.position === slot.pos)}
+          onClose={() => setSlot(null)}
+          onPlace={(p) => place(slot, p._id)}
+          onRemove={() => remove(slot)}
+          onCaptain={() => { persist(formation, starters, slot.player!._id); setSlot(null); }}
+          onBuy={(p) => buyAndPlace(slot, p)} />
       )}
       <History />
       <Toast msg={toast.msg} />

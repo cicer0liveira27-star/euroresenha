@@ -29,6 +29,7 @@ const OPS = [
   { op: 'estatisticas', title: '3. Estatísticas e jogadores', desc: 'Box-score das partidas encerradas: cria/atualiza jogadores, clubes atuais e pontos (2 req por partida).', max: true },
   { op: 'perfis', title: '4. Perfis dos jogadores', desc: 'Nascimento, nacionalidade, pé, altura, posição detalhada, valor de mercado, lesões e saída das 5 ligas (1 req por jogador).', max: true },
   { op: 'posicoes', title: '4b. Corrigir posições (lateral x zagueiro)', desc: 'A súmula só informa "Defensor"/"Meio-campista". Busca o perfil (1 req por jogador) de quem ainda tem só a posição genérica, começando pelos mais caros.', max: true },
+  { op: 'posicoes-wikidata', title: '4c. Laterais pelo Wikidata (grátis)', desc: 'Separa lateral de zagueiro pela "posição em campo" do Wikidata, sem gastar a cota da Highlightly. Também roda sozinho em lotes enquanto o site recebe visitas.', max: true },
   { op: 'fotos', title: '5. Fotos (Wikimedia Commons)', desc: 'Busca no Wikidata/Commons fotos com licença livre (CC0, CC BY, CC BY-SA, domínio público) para quem está sem foto, com crédito do autor. Não usa a cota da Highlightly.', max: true },
   { op: 'rotina', title: 'Rotina completa (automática)', desc: 'Executa 1→5 dentro do limite diário. Roda sozinha todo dia às 03:10 (Brasília) com AUTO_SYNC=true.' },
 ];
@@ -36,7 +37,7 @@ const OPS = [
 function SyncTab() {
   const { data, error, reload } = useApi('/admin/status');
   const toast = useToast();
-  const [max, setMax] = useState<Record<string, number>>({ estatisticas: 20, perfis: 20, posicoes: 50, fotos: 60 });
+  const [max, setMax] = useState<Record<string, number>>({ estatisticas: 20, perfis: 20, posicoes: 50, 'posicoes-wikidata': 100, fotos: 60 });
   const [mapId, setMapId] = useState<Record<string, string>>({});
   useEffect(() => { const t = setInterval(reload, 5000); return () => clearInterval(t); }, [reload]);
   if (error) return <ErrorBox error={error} />;

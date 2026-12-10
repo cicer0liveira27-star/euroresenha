@@ -11,7 +11,7 @@ import { nameSimilarity, normalizeName } from '../utils/names.js';
 import { recomputePlayerSeason, ensureInitialPrices } from './players.js';
 import { rebuildRodadas } from './rodadas.js';
 
-export type SyncOperation = 'calendario' | 'partidas-estatisticas' | 'estatisticas' | 'perfis' | 'posicoes' | 'fotos' | 'completa';
+export type SyncOperation = 'calendario' | 'partidas-estatisticas' | 'estatisticas' | 'perfis' | 'posicoes' | 'posicoes-wikidata' | 'fotos' | 'completa';
 type Trigger = 'manual' | 'automatico';
 
 let running: string | null = null;
@@ -336,6 +336,54 @@ export async function syncProfiles(trigger: Trigger = 'manual', max = 20, onlyGe
   });
 }
 
+/** Filtro: defensores com posição só genérica da súmula, ainda não consultados no Wikidata. */
+const GENERIC_DEFENDER = {
+  active: true,
+  position: 'ZAG' as const,
+  positionLocked: { $ne: true },
+  $and: [{ $or: [{ positionDetail: null }, { positionDetail: '' }] }, { $or: [{ positionCheckedAt: null }, { positionCheckedAt: { $exists: false } }] }],
+};
+
+export const pendingDefenderPositions = () => Player.countDocuments(GENERIC_DEFENDER);
+
+/**
+ * 4c) Lateral x zagueiro pelo Wikidata (P413, "posição em campo"), sem gastar a cota da Highlightly.
+ * Só mexe em quem a súmula marcou como "Defender" e ainda não tem a posição do perfil.
+ */
+export async function syncWikidataPositions(trigger: Trigger = 'manual', max = 100, timeBudgetMs = 200_000) {
+  return guarded('posicoes-wikidata', async () => {
+    const wm = new WikimediaPhotos();
+    const run = new Run('wikimedia', 'posicoes-wikidata', trigger);
+    await run.start();
+    const t0 = Date.now();
+    try {
+      const players = await Player.find(GENERIC_DEFENDER).sort({ price: -1, 'seasonStats.minutes': -1 }).limit(max).populate('club', 'name');
+      for (const p of players) {
+        if (Date.now() - t0 > timeBudgetMs) break;
+        try {
+          const r = await wm.findDefenderRole({ name: p.name, fullName: p.fullName, birthDate: p.birthDate, clubName: (p.club as any)?.name });
+          p.positionCheckedAt = new Date();
+          if (r?.wikidataId) p.wikidataId = r.wikidataId;
+          if (r?.position) {
+            if (r.position !== p.position) run.inc(r.position === 'LAT' ? 'viraramLateral' : 'viraramZagueiro');
+            else run.inc('confirmados');
+            p.position = r.position;
+            p.positionDetail = `${r.label} (Wikidata)`;
+          } else run.inc(r ? 'semPosicaoClara' : 'naoEncontrados');
+          await p.save();
+        } catch (e) {
+          run.err(e, `jogador ${p.name}`);
+        }
+      }
+      run.summary.restantes = await pendingDefenderPositions();
+      return await run.finish(wm.requests);
+    } catch (e) {
+      run.err(e, 'geral');
+      return run.finish(wm.requests, 'erro', e instanceof Error ? e.message : String(e));
+    }
+  });
+}
+
 /**
  * 5) Fotos com licença livre (Wikimedia Commons) para quem não tem foto. Começa pelos jogadores
  * com mais pontos; cada jogador é rebuscado no máximo a cada 30 dias. Respeita um tempo limite.
@@ -412,6 +460,7 @@ export async function runDailyBudget(trigger: Trigger = 'automatico') {
     const rest = await left();
     if (rest > 0) await safe(() => syncProfiles(trigger, Math.min(process.env.VERCEL ? 25 : rest, rest)));
   }
+  await safe(() => syncWikidataPositions(trigger, process.env.VERCEL ? 60 : 400, process.env.VERCEL ? 60_000 : 600_000));
   await safe(() => syncPhotos(trigger, process.env.VERCEL ? 40 : 150, process.env.VERCEL ? 60_000 : 600_000));
   return results;
 }
