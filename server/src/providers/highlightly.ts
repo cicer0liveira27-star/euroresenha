@@ -91,6 +91,16 @@ export function mergeStats(stats: HlBoxPlayer['statistics']): HlStats {
   return out;
 }
 
+/** Datas da Highlightly vêm como "25.02.2026", "30/12/2021" ou ISO. Retorna ms UTC ou null. */
+export function parseHlDate(v: unknown): number | null {
+  if (!v) return null;
+  const t = String(v).trim();
+  const br = t.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if (br) return Date.UTC(Number(br[3]), Number(br[2]) - 1, Number(br[1]));
+  const ms = Date.parse(t);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 export function mapBoxPlayer(p: HlBoxPlayer): ProviderPlayerLine {
   const s = mergeStats(p.statistics);
   const n = (k: string) => num(s[k]);
@@ -252,10 +262,16 @@ export class HighlightlyProvider implements StatsProvider {
     if (!p) return null;
     const prof = p.profile ?? {};
     const mv = Array.isArray(p.marketValue) && p.marketValue.length
-      ? [...p.marketValue].sort((a: any, b: any) => String(b.recordedDate).localeCompare(String(a.recordedDate)))[0]
+      ? [...p.marketValue].sort((a: any, b: any) => (parseHlDate(b.recordedDate) ?? 0) - (parseHlDate(a.recordedDate) ?? 0))[0]
       : null;
-    const today = new Date().toISOString().slice(0, 10);
-    const injury = (p.injuries ?? []).find((i: any) => i.fromDate && i.fromDate <= today && (!i.toDate || i.toDate >= today));
+    const now = Date.now();
+    // lesão ativa = já começou e ainda não terminou (sem data de fim: só se começou nos últimos 60 dias)
+    const injury = (p.injuries ?? []).find((i: any) => {
+      const from = parseHlDate(i.fromDate);
+      const to = parseHlDate(i.toDate);
+      if (from === null || from > now) return false;
+      return to !== null ? to + 24 * 3600 * 1000 > now : now - from < 60 * 24 * 3600 * 1000;
+    });
     const citizenship = Array.isArray(prof.citizenship) ? prof.citizenship[0] : prof.citizenship;
     return {
       externalId: p.id,
