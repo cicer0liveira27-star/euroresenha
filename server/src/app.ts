@@ -12,10 +12,12 @@ import data from './routes/data.js';
 import leagues from './routes/leagues.js';
 import rankings from './routes/rankings.js';
 import team from './routes/team.js';
+import cron from './routes/cron.js';
 
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -42,6 +44,7 @@ export function createApp() {
   app.use('/api/leagues', leagues);
   app.use('/api/rankings', rankings);
   app.use('/api/admin', admin);
+  app.use('/api/cron', cron);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 
   // produção: serve o frontend compilado

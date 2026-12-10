@@ -1,7 +1,7 @@
 import { env } from '../config/env.js';
 import type { LeagueDef } from '../config/leagues.js';
 import type { Position } from '../models/index.js';
-import { consumeDaily, getJson, MissingKeyError, type Fetcher } from './http.js';
+import { consumeDaily, getJson, MissingKeyError, ProviderError, type Fetcher } from './http.js';
 import type { MatchStatus, ProviderBoxScore, ProviderMatch, ProviderPlayerLine, ProviderPlayerProfile, StatsProvider } from './types.js';
 
 /**
@@ -146,13 +146,45 @@ export class HighlightlyProvider implements StatsProvider {
     private fetcher: Fetcher = fetch,
   ) {}
 
-  private async get<T>(path: string): Promise<T> {
-    if (!this.apiKey) throw new MissingKeyError(this.name, 'HIGHLIGHTLY_API_KEY');
+  static detectedBase: string | null = null;
+  static readonly BASES = [
+    'https://sports.highlightly.net/football',
+    'https://soccer.highlightly.net',
+    'https://sport-highlights-api.p.rapidapi.com/football',
+    'https://football-highlights-api.p.rapidapi.com',
+  ];
+
+  private async call<T>(base: string, path: string): Promise<T> {
     await consumeDaily(this.name, this.dailyLimit);
     this.requests++;
     const headers: Record<string, string> = { 'x-rapidapi-key': this.apiKey };
-    if (this.base.includes('rapidapi.com')) headers['x-rapidapi-host'] = new URL(this.base).host;
-    const r = await getJson<T>(this.name, `${this.base}${path}`, headers, this.fetcher);
+    if (base.includes('rapidapi.com')) headers['x-rapidapi-host'] = new URL(base).host;
+    return getJson<T>(this.name, `${base}${path}`, headers, this.fetcher);
+  }
+
+  private async get<T>(path: string): Promise<T> {
+    if (!this.apiKey) throw new MissingKeyError(this.name, 'HIGHLIGHTLY_API_KEY');
+    const base = HighlightlyProvider.detectedBase ?? this.base;
+    let r: T;
+    try {
+      r = await this.call<T>(base, path);
+    } catch (e) {
+      // chave de outro produto (Football API, All Sports ou RapidAPI): tenta os outros endereços oficiais uma vez
+      if (!(e instanceof ProviderError) || ![401, 403].includes(e.status) || HighlightlyProvider.detectedBase) throw e;
+      let ok: T | null = null;
+      for (const alt of HighlightlyProvider.BASES.filter((b) => b !== base)) {
+        try {
+          ok = await this.call<T>(alt, path);
+          HighlightlyProvider.detectedBase = alt;
+          console.log(`[highlightly] usando ${alt}`);
+          break;
+        } catch {
+          /* próxima */
+        }
+      }
+      if (ok === null) throw e;
+      r = ok;
+    }
     const plan = (r as unknown as HlPaged<unknown>)?.plan;
     if (plan?.message) this.lastPlanMessage = plan.message;
     return r;

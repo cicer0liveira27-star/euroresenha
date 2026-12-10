@@ -15,7 +15,7 @@ export function startScheduler() {
     return;
   }
   const safe = (name: string, fn: () => Promise<unknown>) => async () => {
-    if (currentSync()) return;
+    if (await currentSync()) return;
     try {
       await fn();
     } catch (e) {
