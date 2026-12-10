@@ -6,7 +6,7 @@ import { WikimediaPhotos } from '../providers/wikimedia.js';
 import { MissingKeyError, QuotaExceededError, usageToday } from '../providers/http.js';
 import { scoreLine } from '../scoring/engine.js';
 import { getGameConfig } from './gameConfig.js';
-import { upsertClub, upsertMatch, upsertPlayerFromLine } from './linking.js';
+import { upsertClub, upsertMatch, upsertPlayerFromLine, upsertSquadPlayer } from './linking.js';
 import { nameSimilarity, normalizeName } from '../utils/names.js';
 import { recomputePlayerSeason, ensureInitialPrices } from './players.js';
 import { rebuildRodadas } from './rodadas.js';
@@ -81,6 +81,15 @@ export async function syncCalendar(trigger: Trigger = 'manual', leagues: LeagueD
             const club = await upsertClub(lg.key, provider.name, c);
             seen.push(String(club._id));
             run.inc('clubes');
+            for (const sp of c.squad ?? []) {
+              try {
+                const r = await upsertSquadPlayer(sp, club._id, lg.key);
+                if (r.created) run.inc('jogadoresNovosDoElenco');
+                else if (r.player) run.inc('jogadoresDoElenco');
+              } catch (e) {
+                run.err(e, `${lg.name}: elenco ${c.name} / ${sp.name}`);
+              }
+            }
           }
           // clube que saiu da liga (rebaixado/subiu): desativa, não apaga
           if (seen.length >= 16) {
@@ -108,6 +117,7 @@ export async function syncCalendar(trigger: Trigger = 'manual', leagues: LeagueD
           run.err(e, `${lg.name}: partidas`);
         }
       }
+      await ensureInitialPrices(); // preço inicial dos jogadores novos vindos dos elencos
       await rebuildRodadas();
       return await run.finish(provider.requests);
     } catch (e) {

@@ -1,7 +1,8 @@
 import { Types } from 'mongoose';
 import { leagueByKey } from '../config/leagues.js';
 import { Club, Match, Player } from '../models/index.js';
-import type { ProviderClub, ProviderMatch } from '../providers/types.js';
+import type { ProviderClub, ProviderMatch, ProviderSquadPlayer } from '../providers/types.js';
+import { isSpecificFdPosition } from '../providers/footballData.js';
 import { nameSimilarity, normalizeName } from '../utils/names.js';
 
 type ProviderKey = 'footballData' | 'highlightly';
@@ -74,6 +75,70 @@ export async function upsertMatch(leagueKey: string, season: number, provider: s
   return match;
 }
 
+/**
+ * É a mesma pessoa? Data de nascimento diferente = não. Nome: igual/contido, ou mesmo sobrenome
+ * com a mesma inicial ("A. Gordon" = "Anthony Gordon"), ou sobrenome igual + mesma data.
+ */
+export function samePerson(a: { name: string; fullName?: string | null; birthDate?: Date | null }, b: { name: string; fullName?: string | null; birthDate?: Date | null }) {
+  const da = a.birthDate?.toISOString().slice(0, 10);
+  const db = b.birthDate?.toISOString().slice(0, 10);
+  if (da && db && da !== db) return false;
+  const na = [a.name, a.fullName].filter(Boolean).map((n) => normalizeName(n!));
+  const nb = [b.name, b.fullName].filter(Boolean).map((n) => normalizeName(n!));
+  for (const x of na) {
+    for (const y of nb) {
+      if (!x || !y) continue;
+      if (nameSimilarity(x, y) >= 0.9) return true;
+      const tx = x.split(' ');
+      const ty = y.split(' ');
+      const lastX = tx[tx.length - 1];
+      const lastY = ty[ty.length - 1];
+      const shared = tx.filter((t) => t.length > 2 && ty.includes(t));
+      if (da && db && shared.length) return true; // mesma data + um nome em comum
+      if (lastX === lastY && lastX.length > 2 && tx[0][0] === ty[0][0]) return true; // inicial + sobrenome
+      if (tx.length === 1 && ty.includes(tx[0]) && tx[0].length > 3) return true; // apelido: "Pedri", "Gavi"
+      if (ty.length === 1 && tx.includes(ty[0]) && ty[0].length > 3) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Elenco oficial do clube (football-data.org): garante que todo jogador inscrito exista no
+ * mercado, mesmo sem ter jogado ainda. Liga ao jogador já criado pela Highlightly quando é a mesma pessoa.
+ */
+export async function upsertSquadPlayer(sp: ProviderSquadPlayer, clubId: Types.ObjectId, leagueKey: string) {
+  let player = await Player.findOne({ 'externalIds.footballData': sp.externalId });
+  let created = false;
+  if (!player) {
+    const pool = await Player.find({ club: clubId, 'externalIds.footballData': { $exists: false } });
+    player = pool.find((p) => samePerson(p, { name: sp.name, birthDate: sp.birthDate })) ?? null;
+  }
+  if (!player) {
+    if (!sp.position) return { player: null, created: false };
+    player = new Player({ name: sp.name, fullName: sp.name, status: 'nao_informado', active: true });
+    created = true;
+  }
+  player.set('externalIds.footballData', sp.externalId);
+  if (!player.fullName) player.fullName = sp.name;
+  player.normName = normalizeName(player.fullName || player.name);
+  if (sp.birthDate && !isNaN(sp.birthDate.getTime()) && !player.birthDate) player.birthDate = sp.birthDate;
+  if (sp.nationality && !player.nationality) player.nationality = sp.nationality;
+  // elenco atual: o clube daqui vale (transferências)
+  player.club = clubId;
+  player.leagueKey = leagueKey;
+  player.active = true;
+  if (player.status === 'indisponivel') player.status = 'nao_informado';
+  if (sp.position && !player.positionLocked) {
+    if (isSpecificFdPosition(sp.positionRaw)) {
+      player.position = sp.position;
+      if (!player.positionDetail) player.positionDetail = sp.positionRaw;
+    } else if (!player.position) player.position = sp.position;
+  }
+  await player.save();
+  return { player, created };
+}
+
 /** Jogador único por id da Highlightly; nunca cria duplicado. */
 export async function upsertPlayerFromLine(
   line: { externalId: number; name: string; fullName?: string; photo?: string; shirtNumber?: number; position?: string },
@@ -82,6 +147,12 @@ export async function upsertPlayerFromLine(
   seenAt: Date,
 ) {
   let player = await Player.findOne({ 'externalIds.highlightly': line.externalId });
+  if (!player) {
+    // pode já existir pelo elenco da football-data (sem id da Highlightly ainda)
+    const pool = await Player.find({ club: clubId, 'externalIds.highlightly': { $exists: false } });
+    player = pool.find((p) => samePerson(p, { name: line.name, fullName: line.fullName })) ?? null;
+    if (player) player.set('externalIds.highlightly', line.externalId);
+  }
   if (!player) player = new Player({ externalIds: { highlightly: line.externalId }, name: line.name, status: 'nao_informado' });
   player.name = line.name || player.name;
   if (line.fullName) player.fullName = line.fullName;

@@ -52,3 +52,7 @@ Ordem de prioridade:
 4. Sem foto: as iniciais do jogador.
 
 Não usamos imagens de sites como Sofascore ou FootyLogos, porque não há licença de uso para elas.
+
+## Elencos completos
+
+A Highlightly só cria jogadores a partir das súmulas das partidas sincronizadas. Quem não jogou nem foi relacionado nessas partidas (lesionado, suspenso ou fora da lista) não aparece. Por isso a operação "Calendário e clubes" usa o `squad` que a football-data.org devolve junto com `/competitions/{code}/teams`, sem requisição extra. Todo jogador inscrito vira jogador do mercado. Quando a mesma pessoa aparece depois numa súmula da Highlightly, os dois registros são unidos pelo nome e pela data de nascimento (`samePerson`); não é criado jogador duplicado.

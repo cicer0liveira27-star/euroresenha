@@ -3,7 +3,9 @@ import type { Position } from '../models/index.js';
 
 export type MatchStatus = 'agendado' | 'ao_vivo' | 'encerrado' | 'adiado' | 'cancelado';
 
-export interface ProviderClub { externalId: number; name: string; shortName?: string; tla?: string; crest?: string }
+/** Jogador do elenco oficial do clube (football-data.org devolve junto com os clubes). */
+export interface ProviderSquadPlayer { externalId: number; name: string; position?: "GOL" | "ZAG" | "LAT" | "MEI" | "ATA"; positionRaw?: string; birthDate?: Date; nationality?: string }
+export interface ProviderClub { externalId: number; name: string; shortName?: string; tla?: string; crest?: string; squad?: ProviderSquadPlayer[] }
 
 export interface ProviderMatch {
   externalId: number;

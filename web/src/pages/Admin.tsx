@@ -24,7 +24,7 @@ export default function Admin() {
 }
 
 const OPS = [
-  { op: 'calendario', title: '1. Calendário e clubes', desc: 'football-data.org: clubes e partidas das 5 ligas (5–10 req, ~1 min por causa do limite de 10/min).' },
+  { op: 'calendario', title: '1. Calendário e clubes', desc: 'football-data.org: clubes, ELENCOS COMPLETOS (todo jogador inscrito entra no mercado, mesmo sem ter jogado) e partidas das 5 ligas (10 req, ~1 min por causa do limite de 10/min).' },
   { op: 'partidas-estatisticas', title: '2. Partidas na Highlightly', desc: 'Liga os jogos à Highlightly para buscar estatísticas (~5 req por liga).' },
   { op: 'estatisticas', title: '3. Estatísticas e jogadores', desc: 'Box-score das partidas encerradas: cria/atualiza jogadores, clubes atuais e pontos (2 req por partida).', max: true },
   { op: 'perfis', title: '4. Perfis dos jogadores', desc: 'Nascimento, nacionalidade, pé, altura, posição detalhada, valor de mercado, lesões e saída das 5 ligas (1 req por jogador).', max: true },

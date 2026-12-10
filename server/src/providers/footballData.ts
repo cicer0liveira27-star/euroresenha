@@ -14,7 +14,26 @@ import type { CalendarProvider, MatchStatus, ProviderClub, ProviderMatch } from 
  */
 const BASE = 'https://api.football-data.org/v4';
 
-interface FdTeam { id: number; name: string; shortName?: string; tla?: string; crest?: string }
+interface FdSquadPlayer { id: number; name: string; position?: string | null; dateOfBirth?: string | null; nationality?: string | null }
+interface FdTeam { id: number; name: string; shortName?: string; tla?: string; crest?: string; squad?: FdSquadPlayer[] }
+
+/**
+ * Posição do elenco da football-data.org. A API usa termos gerais ("Goalkeeper", "Defence",
+ * "Midfield", "Offence") e, para muitos jogadores, termos detalhados ("Left-Back", "Centre-Back",
+ * "Right Winger", "Centre-Forward"). Só "…-Back" lateral vira LAT.
+ */
+export function mapFdPosition(p?: string | null): 'GOL' | 'ZAG' | 'LAT' | 'MEI' | 'ATA' | undefined {
+  if (!p) return undefined;
+  const s = p.toLowerCase();
+  if (s.includes('goal')) return 'GOL';
+  if (s.includes('midfield')) return 'MEI'; // antes de "defen": "Defensive Midfield" é meio-campo
+  if (/(left|right)[\s-]*(wing[\s-]*)?back|full[\s-]*back|wing[\s-]*back/.test(s)) return 'LAT';
+  if (s.includes('back') || s.includes('defen')) return 'ZAG';
+  if (s.includes('offen') || s.includes('forward') || s.includes('striker') || s.includes('wing') || s.includes('attack')) return 'ATA';
+  return undefined;
+}
+const GENERIC_FD = new Set(['goalkeeper', 'defence', 'defender', 'midfield', 'midfielder', 'offence', 'attacker', 'forward']);
+export const isSpecificFdPosition = (p?: string | null) => !!p && !GENERIC_FD.has(p.toLowerCase().trim());
 interface FdMatch {
   id: number;
   utcDate: string;
@@ -74,7 +93,19 @@ export class FootballDataProvider implements CalendarProvider {
 
   async fetchClubs(league: LeagueDef, season: number) {
     const r = await this.get<{ teams: FdTeam[] }>(`/competitions/${league.footballDataCode}/teams?season=${season}`);
-    return (r.teams ?? []).map(toClub);
+    return (r.teams ?? []).map((t) => ({
+      ...toClub(t),
+      squad: (t.squad ?? [])
+        .filter((p) => p && p.id && p.name)
+        .map((p) => ({
+          externalId: p.id,
+          name: p.name,
+          position: mapFdPosition(p.position),
+          positionRaw: p.position ?? undefined,
+          birthDate: p.dateOfBirth ? new Date(p.dateOfBirth) : undefined,
+          nationality: p.nationality ?? undefined,
+        })),
+    }));
   }
 
   async fetchMatches(league: LeagueDef, season: number) {
