@@ -32,37 +32,62 @@ export async function canBuy(team: Team, playerId: string, cfg: GameConfigData) 
   return player;
 }
 
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const CONCURRENT = 'Seu elenco mudou durante a operação. Tente de novo.';
+
+/**
+ * Compra atômica: a gravação só acontece se o elenco e o saldo ainda forem exatamente os que
+ * foram validados (controle otimista). Duas compras simultâneas não conseguem burlar saldo,
+ * tamanho do elenco nem limites por posição/clube.
+ */
 export async function buy(team: Team, playerId: string, cfg: GameConfigData) {
+  if (!Types.ObjectId.isValid(playerId)) throw new GameError('Jogador não encontrado.', 404);
   const player = await canBuy(team, playerId, cfg);
-  team.squad.push(player._id);
-  team.budget = Math.round(((team.budget ?? 0) - (player.price ?? 0)) * 10) / 10;
-  await team.save();
-  await Transaction.create({ team: team._id, player: player._id, type: 'compra', price: player.price });
-  return team;
+  const price = player.price ?? 0;
+  const updated = await FantasyTeam.findOneAndUpdate(
+    { _id: team._id, squad: team.squad, budget: team.budget },
+    { $push: { squad: player._id }, $set: { budget: round1((team.budget ?? 0) - price) } },
+    { new: true },
+  );
+  if (!updated) throw new GameError(CONCURRENT, 409);
+  await Transaction.create({ team: team._id, player: player._id, type: 'compra', price });
+  return updated;
 }
 
 export async function sell(team: Team, playerId: string) {
-  const idx = team.squad.findIndex((id) => String(id) === playerId);
-  if (idx < 0) throw new GameError('Jogador não está no seu elenco.');
+  if (!team.squad.some((id) => String(id) === playerId)) throw new GameError('Jogador não está no seu elenco.');
   const player = await Player.findById(playerId);
   const price = player?.price ?? 0;
-  team.squad.splice(idx, 1);
-  team.starters = team.starters.filter((id) => String(id) !== playerId) as any;
-  if (String(team.captain) === playerId) team.captain = undefined as any;
-  team.budget = Math.round(((team.budget ?? 0) + price) * 10) / 10;
-  await team.save();
+  const pid = new Types.ObjectId(playerId);
+  const isCaptain = String(team.captain) === playerId;
+  const updated = await FantasyTeam.findOneAndUpdate(
+    { _id: team._id, squad: team.squad, budget: team.budget },
+    {
+      $pull: { squad: pid, starters: pid },
+      $set: { budget: round1((team.budget ?? 0) + price) },
+      ...(isCaptain ? { $unset: { captain: 1 } } : {}),
+    },
+    { new: true },
+  );
+  if (!updated) throw new GameError(CONCURRENT, 409);
   await Transaction.create({ team: team._id, player: playerId, type: 'venda', price });
-  return team;
+  return updated;
 }
 
-/** Valida formação, 11 titulares do próprio elenco, posições e capitão entre os titulares. */
+/**
+ * Valida formação, 11 titulares do próprio elenco, posições e capitão entre os titulares.
+ * `structuralOnly` confere só o que depende do usuário (11 titulares distintos do elenco + capitão):
+ * usado no fechamento da rodada para uma escalação que já foi salva como válida, para que mudanças
+ * vindas da fonte (posição reclassificada, jogador transferido) não zerem o time sem aviso.
+ */
 export async function validateLineup(
   team: { squad: unknown[]; starters: unknown[]; captain?: unknown; formation?: string | null },
   cfg: GameConfigData,
+  opts: { structuralOnly?: boolean } = {},
 ): Promise<{ ok: boolean; errors: string[] }> {
   const errors: string[] = [];
-  const formation = cfg.formations[team.formation ?? ''];
-  if (!formation) errors.push(`Formação inválida: ${team.formation}.`);
+  const formation = opts.structuralOnly ? undefined : cfg.formations[team.formation ?? ''];
+  if (!formation && !opts.structuralOnly) errors.push(`Formação inválida: ${team.formation}.`);
   const starters = (team.starters ?? []).map(String);
   if (new Set(starters).size !== starters.length) errors.push('Jogador repetido na escalação.');
   if (starters.length !== 11) errors.push(`A escalação precisa de 11 titulares (tem ${starters.length}).`);

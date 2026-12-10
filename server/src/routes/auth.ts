@@ -15,7 +15,9 @@ r.post('/register', ah(async (req, res) => {
   const email = body.email.toLowerCase();
   if (await User.exists({ email })) return res.status(409).json({ error: 'E-mail já cadastrado.' });
   const isFirst = (await User.estimatedDocumentCount()) === 0;
-  const role = adminEmails.includes(email) || (isFirst && adminEmails.length === 0 && env.NODE_ENV !== 'production') ? 'admin' : 'user';
+  // sem ADMIN_EMAILS, o 1º cadastro vira admin só fora de produção (em produção, qualquer um poderia chegar primeiro)
+  const firstIsAdmin = isFirst && adminEmails.length === 0 && env.NODE_ENV !== 'production';
+  const role = adminEmails.includes(email) || firstIsAdmin ? 'admin' : 'user';
   const user = await User.create({ name: body.name, email, passwordHash: await bcrypt.hash(body.password, 12), role });
   const u = { id: String(user._id), name: user.name, role: user.role as 'user' | 'admin' };
   res.status(201).json({ token: signToken(u), user: { ...u, email } });
