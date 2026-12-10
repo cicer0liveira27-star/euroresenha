@@ -78,7 +78,9 @@ async function freeze(rodada: InstanceType<typeof Rodada>) {
   const cfg = await getGameConfig();
   const teams = await FantasyTeam.find();
   for (const t of teams) {
-    const check = await validateLineup(t, cfg);
+    // salva como válida: só confere o que depende do usuário (posição/clube vindos da fonte podem
+    // ter mudado depois). Rascunho nunca validado: validação completa.
+    const check = await validateLineup(t, cfg, { structuralOnly: t.lineupValid === true });
     if (!check.ok) continue; // escalação inválida/incompleta não pontua
     await LineupSnapshot.updateOne(
       { team: t._id, rodada: rodada._id },
@@ -115,6 +117,11 @@ export async function scoreRodada(rodada: InstanceType<typeof Rodada>, final = t
     await FantasyTeam.updateOne({ _id: id }, { $set: { totalPoints: Math.round((agg?.p ?? 0) * 10) / 10 } });
   }
   if (final && rodada.status !== 'pontuada') {
+    // marca como pontuada de forma atômica: só quem fizer a transição aplica a valorização,
+    // mesmo que duas execuções cheguem aqui ao mesmo tempo
+    const claim = await Rodada.updateOne({ _id: rodada._id, status: { $ne: 'pontuada' } }, { $set: { status: 'pontuada' } });
+    rodada.status = 'pontuada';
+    if (claim.modifiedCount !== 1) return;
     // valorização/desvalorização apenas de quem jogou na rodada
     const rows = await PlayerMatchStat.aggregate([
       { $match: { kickoff: { $gte: rodada.start, $lte: rodada.end }, minutes: { $gt: 0 } } },
@@ -126,13 +133,21 @@ export async function scoreRodada(rodada: InstanceType<typeof Rodada>, final = t
       p.price = priceAfterRound(p.price ?? 5, r.points, p.seasonStats?.avgPoints ?? 0, cfg.pricing);
       await p.save();
     }
-    rodada.status = 'pontuada';
-    await rodada.save();
   }
 }
 
-/** Ciclo das rodadas: fecha o mercado no 1º jogo e pontua quando as estatísticas chegam. */
-export async function processRodadas() {
+let processing: Promise<void> | null = null;
+
+/**
+ * Ciclo das rodadas: fecha o mercado no 1º jogo e pontua quando as estatísticas chegam.
+ * Chamadas simultâneas (cron, botão do admin, fim de sincronização) reaproveitam a execução em curso.
+ */
+export function processRodadas(): Promise<void> {
+  if (!processing) processing = runProcessRodadas().finally(() => { processing = null; });
+  return processing;
+}
+
+async function runProcessRodadas() {
   const now = new Date();
   for (const r of await Rodada.find({ status: 'aberta', lockAt: { $lte: now } }).sort({ number: 1 })) await freeze(r);
   for (const r of await Rodada.find({ status: 'fechada' }).sort({ number: 1 })) {

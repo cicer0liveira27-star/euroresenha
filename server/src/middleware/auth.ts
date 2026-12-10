@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
+import { User } from '../models/index.js';
 
 export interface AuthUser { id: string; role: 'user' | 'admin'; name: string }
 declare global {
@@ -23,9 +24,16 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
   }
 }
 
+/** O papel vem do banco, não do token: quem perde o acesso de admin perde na hora. */
 export function requireAdmin(req: Request, res: Response, next: NextFunction) {
-  requireAuth(req, res, () => {
-    if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Acesso restrito a administradores.' });
-    next();
+  requireAuth(req, res, async () => {
+    try {
+      const u = await User.findById(req.user!.id).select('role').lean();
+      if (u?.role !== 'admin') return res.status(403).json({ error: 'Acesso restrito a administradores.' });
+      req.user!.role = 'admin';
+      next();
+    } catch (e) {
+      next(e);
+    }
   });
 }

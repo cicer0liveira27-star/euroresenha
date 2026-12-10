@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { leagueByKey } from '../config/leagues.js';
 import { Club, Match, Player } from '../models/index.js';
 import type { ProviderClub, ProviderMatch } from '../providers/types.js';
 import { nameSimilarity, normalizeName } from '../utils/names.js';
@@ -30,8 +31,9 @@ export async function upsertClub(leagueKey: string, provider: string, pc: Provid
     if (best && best.s >= 0.8) club = best.c;
   }
   if (!club) {
-    const others = await Club.countDocuments({ leagueKey });
-    club = new Club({ leagueKey, name: pc.name, normName: norm, needsReview: others >= 20 });
+    // liga já completa: um clube "novo" provavelmente é o mesmo clube com outro nome na outra fonte
+    const others = await Club.countDocuments({ leagueKey, active: true });
+    club = new Club({ leagueKey, name: pc.name, normName: norm, needsReview: others >= (leagueByKey(leagueKey)?.clubs ?? 18) });
   }
   club.set(`externalIds.${pk}`, pc.externalId);
   // football-data tem nomes/escudos mais padronizados: prioriza quando disponível

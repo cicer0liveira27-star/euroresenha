@@ -75,7 +75,7 @@ const ops = {
 
 r.post('/sync/:op', ah(async (req, res) => {
   const op = req.params.op as keyof typeof ops;
-  if (!ops[op]) throw new GameError('Operação desconhecida.');
+  if (!Object.hasOwn(ops, op)) throw new GameError('Operação desconhecida.');
   const busy = await currentSync();
   if (busy) throw new GameError(`Já existe uma sincronização em andamento (${busy}).`, 409);
   const n = req.body?.max ? Math.min(200, Math.max(1, Number(req.body.max))) : undefined;

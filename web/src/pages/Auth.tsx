@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
+import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../lib/auth';
+import { LEAGUE_FLAG, LEAGUE_NAME } from '../lib/format';
 
 export default function AuthPage() {
   const { user, login, register } = useAuth();
@@ -8,6 +10,7 @@ export default function AuthPage() {
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
   if (user) return <Navigate to="/" replace />;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -16,30 +19,56 @@ export default function AuthPage() {
       mode === 'login' ? await login(form.email, form.password) : await register(form.name, form.email, form.password);
     } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   };
+  const switchTo = (m: 'login' | 'cadastro') => { setMode(m); setError(null); };
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
-      <div className="pitch-lines relative hidden flex-col justify-end p-12 lg:flex">
-        <div className="h-display text-7xl leading-[0.85]">Euro<br /><span className="text-flood">Resenha</span></div>
-        <p className="mt-6 max-w-md text-chalk/80">Fantasy das cinco grandes ligas europeias — Premier League, La Liga, Serie A, Bundesliga e Ligue 1 — com jogadores reais e pontuação pelos eventos de cada partida.</p>
-        <div className="mt-6 text-xs font-bold tracking-[0.3em] text-flood">TEMPORADA 2026/2027</div>
+    <div className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
+      <div className="pitch-lines relative hidden flex-col justify-between overflow-hidden p-12 lg:flex">
+        <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/15" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-t from-pitch-950 via-pitch-950/40 to-transparent" />
+        <div className="relative text-xs font-bold tracking-[0.3em] text-flood">TEMPORADA 2026/2027</div>
+        <div className="relative">
+          <div className="h-display text-8xl leading-[0.82]">Euro<br /><span className="text-flood">Resenha</span></div>
+          <p className="mt-6 max-w-md text-chalk/80">Fantasy das cinco grandes ligas europeias com jogadores reais e pontuação pelos eventos de cada partida.</p>
+          <ul className="mt-6 flex flex-wrap gap-2">
+            {Object.entries(LEAGUE_NAME).map(([k, v]) => (
+              <li key={k} className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-pitch-950/60 px-3 py-1 text-xs font-semibold backdrop-blur">
+                <span aria-hidden>{LEAGUE_FLAG[k]}</span>{v}
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
       <div className="flex items-center justify-center p-6">
-        <form onSubmit={submit} className="card w-full max-w-sm p-6">
-          <div className="h-display mb-1 text-3xl lg:hidden">Euro<span className="text-flood">Resenha</span></div>
-          <h1 className="h-display text-2xl">{mode === 'login' ? 'Entrar' : 'Criar conta'}</h1>
-          <div className="mt-5 space-y-3">
-            {mode === 'cadastro' && (
-              <div><label className="label" htmlFor="n">Nome</label><input id="n" className="input" required minLength={2} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-            )}
-            <div><label className="label" htmlFor="e">E-mail</label><input id="e" type="email" className="input" required autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-            <div><label className="label" htmlFor="p">Senha</label><input id="p" type="password" className="input" required minLength={mode === 'cadastro' ? 8 : 1} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-              {mode === 'cadastro' && <p className="mt-1 text-[11px] text-mute">Mínimo de 8 caracteres.</p>}</div>
+        <form onSubmit={submit} className="w-full max-w-sm">
+          <div className="h-display mb-6 text-4xl lg:hidden">Euro<span className="text-flood">Resenha</span></div>
+          <h1 className="h-display text-3xl">{mode === 'login' ? 'Bem-vindo de volta' : 'Crie sua conta'}</h1>
+          <p className="mt-1 text-sm text-mute">{mode === 'login' ? 'Entre para escalar seu time da rodada.' : 'Monte seu elenco e dispute com os amigos.'}</p>
+          <div role="tablist" aria-label="Modo" className="mt-5 grid grid-cols-2 rounded-xl border border-white/10 bg-pitch-900/70 p-1">
+            {(['login', 'cadastro'] as const).map((m) => (
+              <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => switchTo(m)}
+                className={`rounded-lg py-1.5 text-sm font-semibold transition-colors ${mode === m ? 'bg-flood text-pitch-950' : 'text-mute hover:text-chalk'}`}>
+                {m === 'login' ? 'Entrar' : 'Criar conta'}
+              </button>
+            ))}
           </div>
-          {error && <p className="mt-3 text-sm text-coral">{error}</p>}
-          <button className="btn-primary mt-5 w-full" disabled={busy}>{busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Criar conta'}</button>
-          <button type="button" className="mt-3 w-full text-sm text-mute hover:text-chalk" onClick={() => { setMode(mode === 'login' ? 'cadastro' : 'login'); setError(null); }}>
-            {mode === 'login' ? 'Não tem conta? Cadastre-se' : 'Já tem conta? Entrar'}
-          </button>
+          <div className="mt-5 space-y-4">
+            {mode === 'cadastro' && (
+              <div><label className="label" htmlFor="n">Nome</label><input id="n" className="input" required minLength={2} autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+            )}
+            <div><label className="label" htmlFor="e">E-mail</label><input id="e" type="email" className="input" placeholder="voce@email.com" required autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+            <div>
+              <label className="label" htmlFor="p">Senha</label>
+              <div className="relative">
+                <input id="p" type={show ? 'text' : 'password'} className="input pr-10" required minLength={mode === 'cadastro' ? 8 : 1} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? 'Ocultar senha' : 'Mostrar senha'} className="absolute inset-y-0 right-0 grid w-10 place-items-center text-mute hover:text-chalk">
+                  {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              {mode === 'cadastro' && <p className="mt-1 text-[11px] text-mute">Mínimo de 8 caracteres.</p>}
+            </div>
+          </div>
+          {error && <p role="alert" className="mt-4 rounded-lg border border-coral/30 bg-coral/10 px-3 py-2 text-sm text-coral">{error}</p>}
+          <button className="btn-primary mt-6 w-full py-2.5" disabled={busy}>{busy ? 'Aguarde…' : <>{mode === 'login' ? 'Entrar' : 'Criar conta'}<ArrowRight className="h-4 w-4" /></>}</button>
         </form>
       </div>
     </div>

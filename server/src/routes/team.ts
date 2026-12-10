@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { ah, parse } from '../middleware/errors.js';
 import { buy, GameError, sell, validateLineup } from '../services/fantasy.js';
 import { getGameConfig } from '../services/gameConfig.js';
+import { DEFAULT_KIT, KIT_COLLARS, KIT_PATTERNS, KIT_SPONSORS } from '../config/kit.js';
 import { currentRodada, isMarketOpen, nextOpenRodada, pointsByPlayer } from '../services/rodadas.js';
 
 const r = Router();
@@ -15,6 +16,16 @@ const crestSchema = z.object({
   primary: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   secondary: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   initials: z.string().trim().min(1).max(3),
+});
+
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const kitSchema = z.object({
+  pattern: z.enum(KIT_PATTERNS),
+  primary: hex,
+  secondary: hex,
+  tertiary: hex,
+  collar: z.enum(KIT_COLLARS),
+  sponsor: z.enum(KIT_SPONSORS),
 });
 
 async function myTeam(userId: string) {
@@ -51,19 +62,20 @@ r.get('/', ah(async (req, res) => {
 }));
 
 r.post('/', ah(async (req, res) => {
-  const body = parse(z.object({ name: z.string().trim().min(3).max(40), crest: crestSchema }), req.body);
+  const body = parse(z.object({ name: z.string().trim().min(3).max(40), crest: crestSchema, kit: kitSchema.optional() }), req.body);
   if (await myTeam(req.user!.id)) throw new GameError('Você já tem um time.', 409);
   if (await FantasyTeam.exists({ name: new RegExp(`^${body.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') })) throw new GameError('Já existe um time com esse nome.', 409);
   const cfg = await getGameConfig();
-  const team = await FantasyTeam.create({ owner: req.user!.id, name: body.name, crest: body.crest, budget: cfg.initialBudget, squad: [], starters: [] });
+  const team = await FantasyTeam.create({ owner: req.user!.id, name: body.name, crest: body.crest, kit: body.kit ?? DEFAULT_KIT, budget: cfg.initialBudget, squad: [], starters: [] });
   res.status(201).json({ team });
 }));
 
 r.patch('/', ah(async (req, res) => {
-  const body = parse(z.object({ name: z.string().trim().min(3).max(40).optional(), crest: crestSchema.optional() }), req.body);
+  const body = parse(z.object({ name: z.string().trim().min(3).max(40).optional(), crest: crestSchema.optional(), kit: kitSchema.optional() }), req.body);
   const team = await requireTeam(req.user!.id);
   if (body.name) team.name = body.name;
   if (body.crest) team.crest = body.crest as any;
+  if (body.kit) team.set('kit', body.kit);
   await team.save();
   res.json({ team });
 }));
@@ -71,15 +83,13 @@ r.patch('/', ah(async (req, res) => {
 r.post('/buy/:playerId', ah(async (req, res) => {
   await requireOpenMarket();
   const team = await requireTeam(req.user!.id);
-  await buy(team, req.params.playerId, await getGameConfig());
-  res.json({ team });
+  res.json({ team: await buy(team, req.params.playerId, await getGameConfig()) });
 }));
 
 r.post('/sell/:playerId', ah(async (req, res) => {
   await requireOpenMarket();
   const team = await requireTeam(req.user!.id);
-  await sell(team, req.params.playerId);
-  res.json({ team });
+  res.json({ team: await sell(team, req.params.playerId) });
 }));
 
 r.put('/lineup', ah(async (req, res) => {
@@ -95,7 +105,8 @@ r.put('/lineup', ah(async (req, res) => {
   team.set('starters', body.starters);
   team.set('captain', body.captain ?? undefined);
   const validation = await validateLineup(team, cfg);
-  await team.save(); // salva rascunho mesmo incompleto; só pontua se válida no fechamento
+  team.lineupValid = validation.ok;
+  await team.save(); // salva rascunho mesmo incompleto; só pontua se foi salva válida
   res.json({ team, validation });
 }));
 

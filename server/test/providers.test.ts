@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mapFdMatch, mapFdStatus } from '../src/providers/footballData.js';
-import { mapBoxPlayer, mapHlMatch, mapHlPosition, mapHlStatus, mergeStats, parseScore, HighlightlyProvider } from '../src/providers/highlightly.js';
+import { parseHlDate, mapBoxPlayer, mapHlMatch, mapHlPosition, mapHlStatus, mergeStats, parseScore, HighlightlyProvider } from '../src/providers/highlightly.js';
 import { boxScore, matchesPage } from './fixtures/highlightly.js';
 
 vi.mock('../src/providers/http.js', async (orig) => {
@@ -30,6 +30,17 @@ describe('football-data.org', () => {
 });
 
 describe('Highlightly', () => {
+  it('datas no formato da fonte (dd.mm.aaaa, dd/mm/aaaa, ISO)', () => {
+    expect(parseHlDate('25.02.2026')).toBe(Date.UTC(2026, 1, 25));
+    expect(parseHlDate('30/12/2021')).toBe(Date.UTC(2021, 11, 30));
+    expect(parseHlDate('2026-12-10')).toBe(Date.UTC(2026, 11, 10));
+    expect(parseHlDate('')).toBeNull();
+  });
+  it('lesão que já terminou não deixa o jogador como lesionado', async () => {
+    const fetcher = async () => new Response(JSON.stringify([{ id: 1, name: 'X', profile: {}, marketValue: [], injuries: [{ fromDate: '10.01.2026', toDate: '25.02.2026', reason: 'Foot injury' }] }]), { status: 200 });
+    const p = new HighlightlyProvider('k', 'https://x', 100, fetcher as any);
+    expect((await p.fetchPlayerProfile(1))?.activeInjury).toBeUndefined();
+  });
   it('status, placar e posição', () => {
     expect(mapHlStatus('Finished after penalties')).toBe('encerrado');
     expect(mapHlStatus('Second half')).toBe('ao_vivo');

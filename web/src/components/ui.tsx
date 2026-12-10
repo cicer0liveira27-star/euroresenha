@@ -1,9 +1,15 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Inbox, type LucideIcon } from 'lucide-react';
 import { NI, POS_COLOR, STATUS_COLOR, STATUS_LABEL } from '../lib/format';
 
+const initialsOf = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
+
+/** Foto com fallback: sem URL ou se a imagem falhar, mostra as iniciais (ou o `fallback`). */
 export function Img({ src, alt, className = '', fallback }: { src?: string | null; alt: string; className?: string; fallback?: ReactNode }) {
-  if (!src) return <div className={`grid place-items-center bg-pitch-700 text-mute ${className}`} aria-label={alt}>{fallback ?? alt.slice(0, 2).toUpperCase()}</div>;
-  return <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className={`object-cover ${className}`} onError={(e) => ((e.currentTarget.style.visibility = 'hidden'))} />;
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [src]);
+  if (!src || broken) return <div className={`grid place-items-center overflow-hidden bg-pitch-700 text-xs font-bold text-mute ${className}`} role={alt ? 'img' : undefined} aria-label={alt || undefined}>{fallback ?? initialsOf(alt)}</div>;
+  return <img src={src} alt={alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={`${/\bobject-(contain|fill|none)\b/.test(className) ? '' : 'object-cover object-top'} ${className}`} onError={() => setBroken(true)} />;
 }
 
 export const PosChip = ({ pos }: { pos?: string | null }) => <span className={`chip ${POS_COLOR[pos ?? ''] ?? 'bg-white/5 text-mute'}`}>{pos ?? NI}</span>;
@@ -30,9 +36,10 @@ export const Loading = ({ label = 'Carregando…' }: { label?: string }) => (
   <div className="flex items-center gap-3 p-6 text-sm text-mute"><span className="h-3 w-3 animate-ping rounded-full bg-flood" />{label}</div>
 );
 export const ErrorBox = ({ error }: { error: string }) => <div className="card border-coral/30 p-4 text-sm text-coral">{error}</div>;
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+export function Empty({ title, children, icon: Icon = Inbox }: { title: string; children?: ReactNode; icon?: LucideIcon }) {
   return (
     <div className="card p-8 text-center">
+      <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-xl border border-white/8 bg-white/4 text-mute"><Icon className="h-5 w-5" strokeWidth={1.75} /></div>
       <div className="h-display text-xl text-chalk/80">{title}</div>
       {children && <div className="mx-auto mt-2 max-w-md text-sm text-mute">{children}</div>}
     </div>
@@ -48,11 +55,16 @@ export function Toast({ msg }: { msg: { text: string; kind: 'ok' | 'err' } | nul
   );
 }
 
-export function Stat({ label, value, accent }: { label: string; value: ReactNode; accent?: boolean }) {
+export function Stat({ label, value, accent, icon: Icon, hint }: { label: string; value: ReactNode; accent?: boolean; icon?: LucideIcon; hint?: ReactNode }) {
   return (
-    <div className="card p-4">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-mute">{label}</div>
-      <div className={`h-display mt-1 text-3xl ${accent ? 'text-flood' : ''}`}>{value}</div>
+    <div className={`card relative overflow-hidden p-4 ${accent ? 'border-flood/25' : ''}`}>
+      {accent && <div aria-hidden className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-flood/10 blur-2xl" />}
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-mute">{label}</div>
+        {Icon && <div className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border ${accent ? 'border-flood/30 bg-flood/10 text-flood' : 'border-white/8 bg-white/4 text-mute'}`}><Icon className="h-4 w-4" strokeWidth={2} /></div>}
+      </div>
+      <div className={`h-display mt-1 text-3xl tabular-nums ${accent ? 'text-flood' : ''}`}>{value}</div>
+      {hint && <div className="mt-0.5 text-[11px] text-mute">{hint}</div>}
     </div>
   );
 }

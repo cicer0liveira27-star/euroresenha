@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom';
+import { Activity, ArrowRight, CalendarDays, Lock, Trophy, Users, Wallet } from 'lucide-react';
 import { useApi } from '../lib/hooks';
 import { cr, dt, LEAGUE_FLAG, NI, pts, time } from '../lib/format';
 import { Crest, Empty, Img, Loading, Section, Stat } from '../components/ui';
 import { PlayerCard } from '../components/PlayerCard';
+import { Kit } from '../components/Kit';
 
 export default function Dashboard() {
   const { data: meta } = useApi('/meta');
@@ -15,16 +17,32 @@ export default function Dashboard() {
   const empty = meta && meta.counts.players === 0;
   return (
     <div>
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="text-[11px] font-bold uppercase tracking-[0.25em] text-flood">Temporada {meta?.season ?? '2026/2027'}</div>
-          <h1 className="h-display text-4xl md:text-5xl">{team ? team.name : 'Bem-vindo ao EuroResenha'}</h1>
-          <p className="mt-1 text-sm text-mute">
-            {meta?.currentRodada ? `Rodada ${meta.currentRodada.number} · ${dt(meta.currentRodada.start, { day: '2-digit', month: 'short' })} a ${dt(meta.currentRodada.end, { day: '2-digit', month: 'short' })}` : 'Rodadas aparecem após a primeira sincronização do calendário.'}
-            {meta?.nextRodada?.lockAt && ` · mercado fecha ${dt(meta.nextRodada.lockAt)}`}
-          </p>
+      <div className="card relative mb-6 overflow-hidden p-5 md:p-7">
+        <div aria-hidden className="pitch-lines pointer-events-none absolute inset-y-0 right-0 hidden w-1/2 opacity-40 [mask-image:linear-gradient(to_left,black,transparent)] md:block" />
+        <div className="relative flex flex-wrap items-center justify-between gap-5">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-[0.25em] text-flood">Temporada {meta?.season ?? '2026/2027'}</div>
+            <h1 className="h-display mt-1 text-4xl leading-none md:text-5xl">{team ? team.name : 'Bem-vindo ao EuroResenha'}</h1>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-mute">
+              {meta?.currentRodada ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/8 bg-white/4 px-2.5 py-1">
+                  <CalendarDays className="h-3.5 w-3.5" />Rodada {meta.currentRodada.number} · {dt(meta.currentRodada.start, { day: '2-digit', month: 'short' })} a {dt(meta.currentRodada.end, { day: '2-digit', month: 'short' })}
+                </span>
+              ) : <span>Rodadas aparecem após a primeira sincronização do calendário.</span>}
+              {meta?.nextRodada?.lockAt && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-coral/25 bg-coral/10 px-2.5 py-1 text-coral">
+                  <Lock className="h-3.5 w-3.5" />Mercado fecha {dt(meta.nextRodada.lockAt)}
+                </span>
+              )}
+            </div>
+          </div>
+          {team ? (
+            <div className="flex shrink-0 items-end gap-3">
+              <div className="drop-shadow-[0_8px_24px_rgba(217,255,74,0.15)]"><Crest crest={team.crest} size={72} /></div>
+              <Link to="/perfil" title="Editar camisa" className="drop-shadow-[0_14px_24px_rgba(0,0,0,0.45)] transition-transform hover:-rotate-3 hover:scale-105"><Kit kit={team.kit} size={104} badge={team.crest?.initials} /></Link>
+            </div>
+          ) : null}
         </div>
-        {team && <Crest crest={team.crest} size={64} />}
       </div>
 
       {empty && (
@@ -32,16 +50,16 @@ export default function Dashboard() {
       )}
 
       {loading ? <Loading /> : !team ? (
-        <div className="card mb-8 flex flex-wrap items-center justify-between gap-4 p-6">
+        <div className="card mb-8 flex flex-wrap items-center justify-between gap-4 border-flood/25 p-6">
           <div><div className="h-display text-2xl">Monte seu time</div><p className="text-sm text-mute">Você começa com {cr(meta?.rules?.initialBudget)} para contratar até {meta?.rules?.squad?.maxPlayers} jogadores.</p></div>
-          <Link to="/meu-time" className="btn-primary">Criar meu time</Link>
+          <Link to="/meu-time" className="btn-primary">Criar meu time<ArrowRight className="h-4 w-4" /></Link>
         </div>
       ) : (
         <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Stat label="Pontos totais" value={pts(team.totalPoints)} accent />
-          <Stat label="Rodada atual" value={mine.livePoints != null ? pts(mine.livePoints) : '—'} />
-          <Stat label="Saldo" value={cr(team.budget)} />
-          <Stat label="Elenco" value={`${team.squad.length}/${meta?.rules?.squad?.maxPlayers ?? 15}`} />
+          <Stat label="Pontos totais" value={pts(team.totalPoints)} icon={Trophy} accent />
+          <Stat label="Rodada atual" value={mine.livePoints != null ? pts(mine.livePoints) : '—'} icon={Activity} hint={mine.livePoints != null ? 'Parcial ao vivo' : 'Sem jogos em andamento'} />
+          <Stat label="Saldo" value={cr(team.budget)} icon={Wallet} />
+          <Stat label="Elenco" value={`${team.squad.length}/${meta?.rules?.squad?.maxPlayers ?? 15}`} icon={Users} />
         </div>
       )}
 
@@ -75,17 +93,17 @@ export function MatchList({ items, empty }: { items: any[] | null; empty: string
 export function MatchRow({ m }: { m: any }) {
   const showScore = m.status === 'encerrado' || m.status === 'ao_vivo';
   return (
-    <div className="flex items-center gap-3 px-4 py-3 text-sm">
+    <div className="flex items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-white/[0.03]">
       <div className="w-16 shrink-0 text-xs text-mute">
         <div>{dt(m.kickoff, { day: '2-digit', month: '2-digit' })}</div>
-        <div className={m.status === 'ao_vivo' ? 'font-bold text-coral' : ''}>{m.status === 'ao_vivo' ? 'AO VIVO' : m.status === 'adiado' ? 'Adiado' : time(m.kickoff)}</div>
+        <div className={m.status === 'ao_vivo' ? 'inline-flex items-center gap-1 font-bold text-coral' : ''}>{m.status === 'ao_vivo' ? <><span className="h-1.5 w-1.5 rounded-full bg-coral motion-safe:animate-pulse" />AO VIVO</> : m.status === 'adiado' ? 'Adiado' : time(m.kickoff)}</div>
       </div>
       <span className="w-6 text-center">{LEAGUE_FLAG[m.leagueKey]}</span>
       <div className="flex min-w-0 flex-1 items-center justify-end gap-2 text-right">
         <span className="truncate">{m.home?.shortName ?? m.home?.name ?? NI}</span>
         <Img src={m.home?.crest} alt="" className="h-6 w-6 shrink-0 bg-transparent object-contain" fallback=" " />
       </div>
-      <div className="h-display w-14 shrink-0 text-center text-lg">{showScore && m.score ? `${m.score.home}–${m.score.away}` : 'x'}</div>
+      <div className={`h-display w-16 shrink-0 rounded-lg py-0.5 text-center text-lg ${showScore && m.score ? 'bg-white/6' : 'text-mute'}`}>{showScore && m.score ? `${m.score.home}–${m.score.away}` : 'x'}</div>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Img src={m.away?.crest} alt="" className="h-6 w-6 shrink-0 bg-transparent object-contain" fallback=" " />
         <span className="truncate">{m.away?.shortName ?? m.away?.name ?? NI}</span>

@@ -269,7 +269,7 @@ export async function syncProfiles(trigger: Trigger = 'manual', max = 20) {
     await run.start();
     const staleBefore = new Date(Date.now() - 14 * 24 * 3600 * 1000);
     try {
-      const players = await Player.find({ 'externalIds.highlightly': { $exists: true }, $or: [{ profileSyncedAt: null }, { profileSyncedAt: { $lt: staleBefore } }] })
+      const players = await Player.find({ 'externalIds.highlightly': { $exists: true }, $or: [{ profileSyncedAt: null }, { profileSyncedAt: { $lt: staleBefore } }, { status: 'lesionado', profileSyncedAt: { $lt: new Date(Date.now() - 24 * 3600 * 1000) } }] })
         .sort({ profileSyncedAt: 1, 'seasonStats.minutes': -1 })
         .limit(max);
       const activeClubs = await Club.find({ active: true }).lean();
