@@ -102,68 +102,89 @@ export function LineupPitch({ need, starters, captain, kit, live, disabled, onSl
     const ps = starters.filter((p) => p.position === pos);
     return Array.from({ length: need[pos] ?? 0 }, (_, i) => ({ pos, index: i, player: ps[i] ?? null }));
   };
-  const lat = slots('LAT');
-  const rows: Slot[][] = [
-    slots('ATA'),
-    slots('MEI'),
-    [...(lat[0] ? [lat[0]] : []), ...slots('ZAG'), ...lat.slice(1)], // laterais nas pontas
-    slots('GOL'),
-  ];
+  const placed = layoutFormation(slots('GOL'), slots('LAT'), slots('ZAG'), slots('MEI'), slots('ATA'));
 
   return (
-    <div className="pitch-cartola relative overflow-hidden rounded-2xl px-2 py-4 sm:p-6">
-      {/* linhas do campo */}
-      <div className="pointer-events-none absolute inset-3 rounded-md border-2 border-white/45" />
-      <div className="pointer-events-none absolute inset-x-3 top-1/2 border-t-2 border-white/45" />
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/45" />
-      <div className="pointer-events-none absolute left-1/2 top-3 h-14 w-44 -translate-x-1/2 border-2 border-t-0 border-white/45" />
-      <div className="pointer-events-none absolute bottom-3 left-1/2 h-14 w-44 -translate-x-1/2 border-2 border-b-0 border-white/45" />
-      <div className="relative flex min-h-[460px] flex-col justify-between gap-3">
-        {rows.map((row, r) => (
-          <div key={r} className="flex justify-around gap-1">
-            {row.map((s) => {
-              const p = s.player;
-              return (
-                <button
-                  key={`${s.pos}-${s.index}`}
-                  type="button"
-                  disabled={disabled && !p}
-                  onClick={() => onSlot(s)}
-                  aria-label={p ? `${p.name}, ${s.pos}. Trocar ou ver opções` : `Vaga de ${s.pos} vazia. Escolher jogador`}
-                  className="group flex w-[70px] flex-col items-center text-center focus:outline-none sm:w-24"
-                >
-                  {p ? (
-                    <>
-                      <span className="mb-1 rounded-md bg-pitch-950/85 px-1.5 text-[10px] font-bold text-flood">{cr(p.price)}</span>
-                      <div className="relative transition group-hover:scale-105 group-focus-visible:ring-2 group-focus-visible:ring-flood rounded-full">
-                        {p.photo ? (
-                          <div className="rounded-full p-[3px]" style={{ background: `conic-gradient(${kit?.primary ?? '#eef3ee'} 0 50%, ${kit?.secondary ?? '#eef3ee'} 0)` }}>
-                            <Img src={p.photo} alt={p.name} className="h-12 w-12 rounded-full bg-pitch-800 object-cover object-top sm:h-14 sm:w-14" fallback={<Kit kit={kit} size={40} showSponsor={false} />} />
-                          </div>
-                        ) : <Kit kit={kit} size={54} showSponsor={false} title={p.name} />}
-                        {captain === p._id && <span className="absolute -left-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-flood text-[10px] font-black text-pitch-950">C</span>}
-                        {p.club?.crest && <img src={p.club.crest} alt="" className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-pitch-950 object-contain p-0.5" />}
-                        {live && <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 rounded bg-pitch-950/90 px-1.5 text-[11px] font-bold text-flood">{pts(live[p._id] ?? 0)}</span>}
+    <div className="mx-auto w-full max-w-[520px]">
+      <div className="pitch-cartola relative aspect-[3/4] w-full overflow-hidden rounded-2xl">
+        {/* marcações do campo (de cima para baixo: ataque → goleiro) */}
+        <div className="pointer-events-none absolute inset-[3%] rounded-md border-2 border-white/50">
+          <div className="absolute inset-x-0 top-1/2 border-t-2 border-white/50" />
+          <div className="absolute left-1/2 top-1/2 aspect-square w-[24%] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/50" />
+          <div className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/60" />
+          <div className="absolute left-1/2 top-0 h-[15%] w-[56%] -translate-x-1/2 border-2 border-t-0 border-white/50" />
+          <div className="absolute left-1/2 top-0 h-[6%] w-[26%] -translate-x-1/2 border-2 border-t-0 border-white/50" />
+          <div className="absolute bottom-0 left-1/2 h-[15%] w-[56%] -translate-x-1/2 border-2 border-b-0 border-white/50" />
+          <div className="absolute bottom-0 left-1/2 h-[6%] w-[26%] -translate-x-1/2 border-2 border-b-0 border-white/50" />
+        </div>
+        {placed.map(({ s, x, y }) => {
+          const p = s.player;
+          return (
+            <button
+              key={`${s.pos}-${s.index}`}
+              type="button"
+              disabled={disabled && !p}
+              onClick={() => onSlot(s)}
+              aria-label={p ? `${p.name}, ${s.pos}. Trocar ou ver opções` : `Vaga de ${s.pos} vazia. Escolher jogador`}
+              style={{ left: `${x}%`, top: `${y}%` }}
+              className="group absolute flex w-[19%] max-w-[104px] -translate-x-1/2 -translate-y-1/2 flex-col items-center text-center focus:outline-none"
+            >
+              {p ? (
+                <>
+                  <span className="mb-0.5 rounded bg-pitch-950/85 px-1.5 text-[10px] font-bold leading-4 text-flood">{cr(p.price)}</span>
+                  <div className="relative rounded-full transition group-hover:scale-105 group-focus-visible:ring-2 group-focus-visible:ring-white">
+                    {p.photo ? (
+                      <div className="rounded-full p-[2px]" style={{ background: `conic-gradient(${kit?.primary ?? '#eef3ee'} 0 50%, ${kit?.secondary ?? '#eef3ee'} 0)` }}>
+                        <Img src={p.photo} alt={p.name} className="h-11 w-11 rounded-full bg-pitch-800 object-cover object-top sm:h-14 sm:w-14" fallback={<Kit kit={kit} size={40} showSponsor={false} />} />
                       </div>
-                      <div className="mt-1.5 w-full truncate rounded bg-pitch-950/85 px-1 text-[11px] font-semibold">{p.name}</div>
-                    </>
-                  ) : (
-                    <>
-                      <span className="mb-1 h-[15px]" />
-                      <span className="grid h-14 w-14 place-items-center rounded-full bg-[#2fbf55] text-white shadow-[0_4px_0_#1e7d38,0_6px_14px_rgba(0,0,0,0.35)] transition group-hover:scale-105 group-hover:bg-[#3ad063] group-focus-visible:ring-4 group-focus-visible:ring-white/70">
-                        <Plus className="h-7 w-7" strokeWidth={3} aria-hidden />
-                      </span>
-                      <div className="mt-1.5 rounded bg-black/35 px-1.5 text-[11px] font-bold tracking-wide text-white">{SHORT[s.pos]}</div>
-                    </>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        ))}
+                    ) : <Kit kit={kit} size={48} showSponsor={false} title={p.name} />}
+                    {captain === p._id && <span className="absolute -left-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-flood text-[10px] font-black text-pitch-950">C</span>}
+                    {p.club?.crest && <img src={p.club.crest} alt="" className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-white object-contain p-0.5" />}
+                    {live && <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 rounded bg-pitch-950/90 px-1.5 text-[11px] font-bold text-flood">{pts(live[p._id] ?? 0)}</span>}
+                  </div>
+                  <div className="mt-1 max-w-full truncate rounded bg-pitch-950/85 px-1.5 text-[10px] font-semibold leading-4 sm:text-[11px]">{p.name}</div>
+                </>
+              ) : (
+                <>
+                  <span className="grid h-11 w-11 place-items-center rounded-full bg-[#2fbf55] text-white shadow-[0_4px_0_#1e7d38,0_6px_14px_rgba(0,0,0,0.3)] transition group-hover:scale-105 group-hover:bg-[#3ad063] group-focus-visible:ring-4 group-focus-visible:ring-white/70 sm:h-14 sm:w-14">
+                    <Plus className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={3} aria-hidden />
+                  </span>
+                  <div className="mt-1 rounded bg-black/30 px-1.5 text-[10px] font-bold leading-4 tracking-wide text-white">{SHORT[s.pos]}</div>
+                </>
+              )}
+            </button>
+          );
+        })}
       </div>
     </div>
   );
+}
+
+/** x de cada um numa linha com n jogadores, entre as margens `a` e `b` (em %). */
+const spread = (n: number, a: number, b: number) => (n <= 1 ? [50] : Array.from({ length: n }, (_, i) => a + (i * (b - a)) / (n - 1)));
+
+/**
+ * Posições no campo (em % do retângulo) para qualquer formação, no desenho do Cartola:
+ * goleiro embaixo; laterais abertos e um pouco à frente dos zagueiros; meias numa linha
+ * (os das pontas um pouco mais avançados); atacantes em cima.
+ */
+export function layoutFormation(gol: Slot[], lat: Slot[], zag: Slot[], mei: Slot[], ata: Slot[]) {
+  const out: { s: Slot; x: number; y: number }[] = [];
+  gol.forEach((s) => out.push({ s, x: 50, y: 87 }));
+  // defesa
+  const zx = zag.length === 1 ? [50] : zag.length === 2 ? [36, 64] : spread(zag.length, 26, 74);
+  zag.forEach((s, i) => out.push({ s, x: zx[i], y: 67 }));
+  lat.forEach((s, i) => out.push({ s, x: i % 2 === 0 ? 11 : 89, y: 61 }));
+  // meio
+  const mx = mei.length === 2 ? [34, 66] : mei.length === 3 ? [22, 50, 78] : spread(mei.length, 12, 88);
+  mei.forEach((s, i) => {
+    const edge = mei.length >= 4 && (i === 0 || i === mei.length - 1);
+    out.push({ s, x: mx[i], y: edge ? 33 : 38 });
+  });
+  // ataque
+  const ax = ata.length === 1 ? [50] : ata.length === 2 ? [34, 66] : spread(ata.length, 18, 82);
+  ata.forEach((s, i) => out.push({ s, x: ax[i], y: ata.length === 3 && i === 1 ? 12 : 15 }));
+  return out;
 }
 
 const BENCH_POS = ['GOL', 'ZAG', 'LAT', 'MEI', 'ATA'];
