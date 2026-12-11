@@ -7,6 +7,7 @@ import { MissingKeyError, QuotaExceededError, usageToday } from '../providers/ht
 import { scoreLine } from '../scoring/engine.js';
 import { getGameConfig } from './gameConfig.js';
 import { upsertClub, upsertMatch, upsertPlayerFromLine, upsertSquadPlayer } from './linking.js';
+import { refreshCoaches, upsertCoach } from './coaches.js';
 import { nameSimilarity, normalizeName } from '../utils/names.js';
 import { recomputePlayerSeason, ensureInitialPrices, expireInjuries } from './players.js';
 import { rebuildRodadas } from './rodadas.js';
@@ -81,6 +82,9 @@ export async function syncCalendar(trigger: Trigger = 'manual', leagues: LeagueD
             const club = await upsertClub(lg.key, provider.name, c);
             seen.push(String(club._id));
             run.inc('clubes');
+            if (c.coach) {
+              try { await upsertCoach(c.coach, club._id, lg.key); run.inc('tecnicos'); } catch (e) { run.err(e, `${lg.name}: técnico ${c.name}`); }
+            }
             for (const sp of c.squad ?? []) {
               try {
                 const r = await upsertSquadPlayer(sp, club._id, lg.key);
@@ -118,6 +122,7 @@ export async function syncCalendar(trigger: Trigger = 'manual', leagues: LeagueD
         }
       }
       await ensureInitialPrices(); // preço inicial dos jogadores novos vindos dos elencos
+      await refreshCoaches();
       await rebuildRodadas();
       return await run.finish(provider.requests);
     } catch (e) {
@@ -276,6 +281,7 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
     } finally {
       for (const id of touchedPlayers) await recomputePlayerSeason(id);
       await ensureInitialPrices();
+      await refreshCoaches();
     }
   });
 }

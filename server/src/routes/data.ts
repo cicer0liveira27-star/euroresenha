@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { SEASON_LABEL, env } from '../config/env.js';
 import { LEAGUES, LEAGUE_KEYS } from '../config/leagues.js';
-import { Club, Match, Player, PlayerMatchStat, Rodada, SyncLog } from '../models/index.js';
+import { Club, Coach, Match, Player, PlayerMatchStat, Rodada, SyncLog } from '../models/index.js';
 import { ah, parse } from '../middleware/errors.js';
 import { currentRodada, isMarketOpen, nextOpenRodada } from '../services/rodadas.js';
 import { getGameConfig } from '../services/gameConfig.js';
@@ -63,6 +63,18 @@ const SORTS: Record<string, Record<string, 1 | -1>> = {
   avg: { 'seasonStats.avgPoints': 1 }, '-avg': { 'seasonStats.avgPoints': -1 }, name: { name: 1 },
 };
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Técnicos ativos (mercado de técnicos). */
+r.get('/coaches', ah(async (req, res) => {
+  const q = parse(z.object({ league: z.string().optional(), q: z.string().optional(), sort: z.enum(['-points', '-avg', 'price', '-price', 'name']).default('-points'), maxPrice: z.coerce.number().optional() }), req.query);
+  const filter: Record<string, unknown> = { active: true };
+  if (q.league) filter.leagueKey = q.league;
+  if (q.maxPrice != null) filter.price = { $lte: q.maxPrice };
+  if (q.q) filter.normName = { $regex: q.q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[.*+?^${}()|[\]\\]/g, '') };
+  const sortMap: Record<string, Record<string, 1 | -1>> = { '-points': { 'seasonStats.points': -1 }, '-avg': { 'seasonStats.avgPoints': -1 }, price: { price: 1 }, '-price': { price: -1 }, name: { name: 1 } };
+  const items = await Coach.find(filter).sort(sortMap[q.sort]).limit(100).populate('club', 'name shortName crest leagueKey').lean();
+  res.json({ items });
+}));
 
 r.get('/players', ah(async (req, res) => {
   const q = parse(playersQuery, req.query);

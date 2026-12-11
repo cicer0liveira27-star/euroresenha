@@ -7,6 +7,7 @@ import { Crest, Empty, Img, Loading, PosChip, Section, Stat, StatusChip, Toast }
 import { buildSlots, LineupPitch, SlotList, type Slot } from '../components/LineupPitch';
 import { benchFromTeam, type Bench } from '../lib/lineup';
 import { SlotPicker } from '../components/SlotPicker';
+import { CoachPicker } from '../components/CoachPicker';
 import { Kit } from '../components/Kit';
 import { KitEditor } from '../components/KitEditor';
 import { DEFAULT_KIT, type Kit as KitT } from '../lib/kit';
@@ -65,6 +66,7 @@ export default function MeuTime() {
   const [validation, setValidation] = useState<{ ok: boolean; errors: string[] } | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
   const [saving, setSaving] = useState(false);
+  const [coachOpen, setCoachOpen] = useState(false);
 
   useEffect(() => {
     if (!data?.team) return;
@@ -192,7 +194,8 @@ export default function MeuTime() {
             <LineupPitch kit={team.kit} need={need} starters={starterPlayers} captain={captain}
               live={!marketOpen ? data.live : undefined} disabled={!marketOpen} onSlot={setSlot} />
             <SlotList slots={buildSlots(need, starterPlayers)} bench={benchPlayers} captain={captain} luxury={luxury}
-              disabled={!marketOpen} onSlot={setSlot} onLuxury={(l) => persist(formation, starters, captain, bench, true, l)} />
+              disabled={!marketOpen} onSlot={setSlot} onLuxury={(l) => persist(formation, starters, captain, bench, true, l)}
+              coach={data.coach} onCoach={() => setCoachOpen(true)} />
           </div>
           <div className="mt-3 flex flex-wrap gap-2 text-xs">
             {ORDER.map((pos) => <Link key={pos} to={`/mercado?pos=${pos}`} title={`Ver ${pos} no mercado`} className={`chip ${countPos(pos) === (need[pos] ?? 0) ? 'bg-flood/15 text-flood' : 'bg-white/5 text-mute'}`}>{pos} {countPos(pos)}/{need[pos] ?? 0}{bench[pos] ? ' +R' : ''}</Link>)}
@@ -229,6 +232,15 @@ export default function MeuTime() {
           onRemove={() => remove(slot)}
           onCaptain={() => { persist(formation, starters, slot.player!._id); setSlot(null); }}
           onBuy={(p) => buyAndPlace(slot, p)} />
+      )}
+      {coachOpen && (
+        <CoachPicker current={data.coach} budget={team.budget} marketOpen={marketOpen} onClose={() => setCoachOpen(false)}
+          onHire={async (c) => {
+            try { await api(`/team/coach/${c._id}`, { method: 'POST' }); toast.ok(`${c.name} é o seu técnico!`); setCoachOpen(false); reload(); } catch (e) { toast.err((e as Error).message); }
+          }}
+          onRelease={async () => {
+            try { await api('/team/coach', { method: 'DELETE' }); toast.ok('Técnico dispensado.'); setCoachOpen(false); reload(); } catch (e) { toast.err((e as Error).message); }
+          }} />
       )}
       <History />
       <Toast msg={toast.msg} />

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { FantasyTeam, LineupSnapshot, Player, Transaction } from '../models/index.js';
+import { Coach, FantasyTeam, LineupSnapshot, Player, Transaction } from '../models/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ah, parse } from '../middleware/errors.js';
 import { buy, GameError, sanitizeBench, sell, validateLineup } from '../services/fantasy.js';
@@ -40,6 +40,34 @@ async function requireOpenMarket() {
   if (!(await isMarketOpen())) throw new GameError('Mercado fechado: a rodada está em andamento.', 423);
 }
 
+/** Técnico: contratar (troca o atual e devolve o valor dele ao saldo) e dispensar. */
+r.post('/coach/:coachId', ah(async (req, res) => {
+  await requireOpenMarket();
+  const team = await myTeam(req.user!.id);
+  if (!team) throw new GameError('Crie seu time primeiro.', 404);
+  if (!/^[a-f0-9]{24}$/.test(req.params.coachId)) throw new GameError('Técnico inválido.');
+  const coach = await Coach.findById(req.params.coachId).lean();
+  if (!coach || !coach.active) throw new GameError('Técnico não encontrado.', 404);
+  const old = (team as any).coach ? await Coach.findById((team as any).coach).select('price').lean() : null;
+  const refund = old?.price ?? 0;
+  const budget = Math.round(((team.budget ?? 0) + refund - (coach.price ?? 0)) * 10) / 10;
+  if (budget < 0) throw new GameError('Saldo insuficiente para este técnico.');
+  team.budget = budget;
+  team.set('coach', coach._id);
+  await team.save();
+  res.json({ team });
+}));
+r.delete('/coach', ah(async (req, res) => {
+  await requireOpenMarket();
+  const team = await myTeam(req.user!.id);
+  if (!team) throw new GameError('Crie seu time primeiro.', 404);
+  const old = (team as any).coach ? await Coach.findById((team as any).coach).select('price').lean() : null;
+  if (old) team.budget = Math.round(((team.budget ?? 0) + (old.price ?? 0)) * 10) / 10;
+  team.set('coach', undefined);
+  await team.save();
+  res.json({ team });
+}));
+
 r.get('/', ah(async (req, res) => {
   const team = await myTeam(req.user!.id);
   if (!team) return res.json({ team: null });
@@ -58,7 +86,8 @@ r.get('/', ah(async (req, res) => {
     }
   }
   const squadValue = Math.round(squad.reduce((a, p) => a + (p.price ?? 0), 0) * 10) / 10;
-  res.json({ team, squad, validation, marketOpen: await isMarketOpen(), currentRodada: rodada, nextRodada: await nextOpenRodada(), live, livePoints, squadValue });
+  const coach = (team as any).coach ? await Coach.findById((team as any).coach).populate('club', 'name shortName crest leagueKey').lean() : null;
+  res.json({ team, squad, coach, validation, marketOpen: await isMarketOpen(), currentRodada: rodada, nextRodada: await nextOpenRodada(), live, livePoints, squadValue });
 }));
 
 r.post('/', ah(async (req, res) => {

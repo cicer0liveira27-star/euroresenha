@@ -160,6 +160,26 @@ const pmsSchema = new Schema(
 pmsSchema.index({ player: 1, match: 1 }, { unique: true });
 export const PlayerMatchStat = mongoose.model('PlayerMatchStat', pmsSchema);
 
+// ---------- Técnicos (elenco oficial da football-data.org) ----------
+const coachSchema = new Schema(
+  {
+    name: { type: String, required: true },
+    normName: String,
+    externalIds: { footballData: { type: Number, index: true, sparse: true } },
+    club: { type: Schema.Types.ObjectId, ref: 'Club', index: true },
+    leagueKey: { type: String, index: true },
+    nationality: String,
+    birthDate: Date,
+    photo: String,
+    active: { type: Boolean, default: true, index: true }, // false = saiu do clube
+    price: { type: Number, default: 5 },
+    priceSetAt: Date,
+    seasonStats: { games: { type: Number, default: 0 }, points: { type: Number, default: 0 }, avgPoints: { type: Number, default: 0 } },
+  },
+  { timestamps: true },
+);
+export const Coach = mongoose.model('Coach', coachSchema);
+
 // ---------- Rodadas do EuroResenha ----------
 const rodadaSchema = new Schema(
   {
@@ -202,6 +222,7 @@ const fantasyTeamSchema = new Schema(
     starters: [{ type: Schema.Types.ObjectId, ref: 'Player' }],
     captain: { type: Schema.Types.ObjectId, ref: 'Player' },
     luxury: { type: String, enum: ['GOL', 'ZAG', 'LAT', 'MEI', 'ATA', null] }, // posição do reserva de luxo
+    coach: { type: Schema.Types.ObjectId, ref: 'Coach' },
     bench: { GOL: { type: Schema.Types.ObjectId, ref: 'Player' }, ZAG: { type: Schema.Types.ObjectId, ref: 'Player' }, LAT: { type: Schema.Types.ObjectId, ref: 'Player' }, MEI: { type: Schema.Types.ObjectId, ref: 'Player' }, ATA: { type: Schema.Types.ObjectId, ref: 'Player' } }, // reservas: 1 por posição
     lineupValid: { type: Boolean, default: false }, // escalação passou na validação completa ao ser salva
     totalPoints: { type: Number, default: 0 },
@@ -220,7 +241,9 @@ const lineupSnapshotSchema = new Schema(
     starters: [{ type: Schema.Types.ObjectId, ref: 'Player' }],
     captain: { type: Schema.Types.ObjectId, ref: 'Player' },
     luxury: { type: String, enum: ['GOL', 'ZAG', 'LAT', 'MEI', 'ATA', null] }, // posição do reserva de luxo
+    coach: { type: Schema.Types.ObjectId, ref: 'Coach' },
     bench: { GOL: { type: Schema.Types.ObjectId, ref: 'Player' }, ZAG: { type: Schema.Types.ObjectId, ref: 'Player' }, LAT: { type: Schema.Types.ObjectId, ref: 'Player' }, MEI: { type: Schema.Types.ObjectId, ref: 'Player' }, ATA: { type: Schema.Types.ObjectId, ref: 'Player' } },
+    coachPoints: { type: Number, default: 0 },
     points: { type: Number, default: 0 },
     players: [{ player: { type: Schema.Types.ObjectId, ref: 'Player' }, points: Number, captain: Boolean, subFor: { type: Schema.Types.ObjectId, ref: 'Player' }, luxury: Boolean, _id: false }],
   },

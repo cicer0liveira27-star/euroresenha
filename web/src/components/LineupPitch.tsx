@@ -22,7 +22,9 @@ export function buildSlots(need: Record<string, number>, starters: SlotPlayer[])
  * Lista lateral (como no Cartola): uma linha por vaga titular e, abaixo, os 5 reservas.
  * Tocar numa linha abre a escolha. No reserva dá para marcar o "Reserva de luxo" (só um).
  */
-export function SlotList({ slots, bench, captain, luxury, disabled, onSlot, onLuxury }: {
+export function SlotList({ slots, bench, captain, luxury, disabled, onSlot, onLuxury, coach, onCoach }: {
+  coach?: any | null;
+  onCoach: () => void;
   slots: Slot[];
   bench: Record<string, SlotPlayer | null | undefined>;
   captain?: string | null;
@@ -58,7 +60,24 @@ export function SlotList({ slots, bench, captain, luxury, disabled, onSlot, onLu
   );
   return (
     <div className="card overflow-hidden">
-      <ul>{slots.map((s) => row(s, `${s.pos}-${s.index}`))}</ul>
+      <ul>
+        {slots.map((s) => row(s, `${s.pos}-${s.index}`))}
+        <li className="flex items-center border-b border-white/8">
+          <button type="button" disabled={disabled && !coach} onClick={onCoach}
+            className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left hover:bg-white/5 focus:bg-white/5 focus:outline-none">
+            <span className="w-20 shrink-0 text-[11px] font-bold uppercase tracking-wide text-mute">Técnico</span>
+            {coach ? (
+              <>
+                {coach.club?.crest ? <img src={coach.club.crest} alt="" className="h-5 w-5 shrink-0 object-contain" /> : <span className="h-5 w-5" />}
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold">{coach.name}</span>
+                <span className="text-xs font-bold text-flood">{cr(coach.price)}</span>
+              </>
+            ) : (
+              <span className="flex flex-1 items-center gap-1.5 text-sm text-mute"><Plus className="h-4 w-4 text-[#2fbf55]" aria-hidden />Escolher</span>
+            )}
+          </button>
+        </li>
+      </ul>
       <div className="border-y border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] font-bold uppercase tracking-[0.2em] text-mute">Reservas</div>
       <ul>{['GOL', 'LAT', 'ZAG', 'MEI', 'ATA'].map((pos) => row({ pos, index: 0, player: bench[pos] ?? null, bench: true }, `r-${pos}`))}</ul>
       <p className="px-3 py-2 text-[11px] leading-snug text-mute">Reserva custa no máximo o titular mais caro da posição. Entra se o titular não jogar. ★ Luxo: troca o titular da posição com pior pontuação, se pontuar mais que ele.</p>

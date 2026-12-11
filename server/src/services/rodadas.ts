@@ -2,6 +2,8 @@ import { Types } from 'mongoose';
 import { FantasyTeam, LineupSnapshot, Match, Player, PlayerMatchStat, Rodada } from '../models/index.js';
 import { priceAfterRound } from '../scoring/engine.js';
 import { applySubstitutions, POSITIONS, type Pos } from '../scoring/substitutions.js';
+import { coachPointsFor } from './coaches.js';
+import { Coach } from '../models/index.js';
 import { getGameConfig } from './gameConfig.js';
 import { validateLineup } from './fantasy.js';
 
@@ -85,7 +87,7 @@ async function freeze(rodada: InstanceType<typeof Rodada>) {
     if (!check.ok) continue; // escalação inválida/incompleta não pontua
     await LineupSnapshot.updateOne(
       { team: t._id, rodada: rodada._id },
-      { $set: { rodadaNumber: rodada.number, formation: t.formation, starters: t.starters, captain: t.captain, bench: t.bench ?? {}, luxury: (t as any).luxury ?? null } },
+      { $set: { rodadaNumber: rodada.number, formation: t.formation, starters: t.starters, captain: t.captain, bench: t.bench ?? {}, luxury: (t as any).luxury ?? null, coach: (t as any).coach ?? null } },
       { upsert: true },
     );
   }
@@ -128,6 +130,14 @@ export async function scoreRodada(rodada: InstanceType<typeof Rodada>, final = t
       return { player: new Types.ObjectId(player), points: Math.round(v * 10) / 10, captain: cap, ...(subFor ? { subFor: new Types.ObjectId(subFor) } : {}), ...(luxury ? { luxury: true } : {}) };
     });
     s.set('players', players);
+    // técnico: (pontos dos atletas do clube ÷ 11) + 1 por vitória, nos jogos da rodada
+    let cp = 0;
+    if ((s as any).coach) {
+      const coach = await Coach.findById((s as any).coach).select('club').lean();
+      if (coach?.club) cp = (await coachPointsFor(String(coach.club), rodada.start, rodada.end)).points;
+    }
+    (s as any).coachPoints = cp;
+    total += cp;
     s.points = Math.round(total * 10) / 10;
     await s.save();
   }

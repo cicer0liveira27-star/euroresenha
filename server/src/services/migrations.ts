@@ -3,6 +3,7 @@ import { setRodadaLock } from './rodadas.js';
 import { DEFAULT_SCORING } from '../scoring/defaults.js';
 import { rescoreAll } from './players.js';
 import { background } from '../utils/background.js';
+import { syncCalendar } from './sync.js';
 
 /** Cada ajuste roda uma única vez por banco; o resultado fica registrado na coleção migrations. */
 const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
@@ -35,6 +36,14 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
       await GameConfig.updateOne({ singleton: 'main' }, { $set: { scoring: DEFAULT_SCORING } });
       background(rescoreAll().catch((e) => console.error('[rescore]', e)));
       return { rules: DEFAULT_SCORING.length };
+    },
+  },
+  {
+    // Técnicos (11/12): vêm com os clubes da football-data. Busca agora em segundo plano.
+    key: '2026-12-11-tecnicos',
+    run: async () => {
+      background(syncCalendar('automatico').catch((e) => console.error('[tecnicos]', e)));
+      return { started: true };
     },
   },
   {

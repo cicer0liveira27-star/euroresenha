@@ -15,7 +15,8 @@ import type { CalendarProvider, MatchStatus, ProviderClub, ProviderMatch } from 
 const BASE = 'https://api.football-data.org/v4';
 
 interface FdSquadPlayer { id: number; name: string; position?: string | null; dateOfBirth?: string | null; nationality?: string | null }
-interface FdTeam { id: number; name: string; shortName?: string; tla?: string; crest?: string; squad?: FdSquadPlayer[] }
+interface FdCoach { id?: number | null; name?: string | null; firstName?: string | null; lastName?: string | null; nationality?: string | null; dateOfBirth?: string | null }
+interface FdTeam { id: number; name: string; shortName?: string; tla?: string; crest?: string; squad?: FdSquadPlayer[]; coach?: FdCoach | null }
 
 /**
  * Posição do elenco da football-data.org. A API usa termos gerais ("Goalkeeper", "Defence",
@@ -95,6 +96,15 @@ export class FootballDataProvider implements CalendarProvider {
     const r = await this.get<{ teams: FdTeam[] }>(`/competitions/${league.footballDataCode}/teams?season=${season}`);
     return (r.teams ?? []).map((t) => ({
       ...toClub(t),
+      coach:
+        t.coach && t.coach.id && (t.coach.name || t.coach.lastName)
+          ? {
+              externalId: t.coach.id,
+              name: t.coach.name || [t.coach.firstName, t.coach.lastName].filter(Boolean).join(' '),
+              nationality: t.coach.nationality ?? undefined,
+              birthDate: t.coach.dateOfBirth ? new Date(t.coach.dateOfBirth) : undefined,
+            }
+          : undefined,
       squad: (t.squad ?? [])
         .filter((p) => p && p.id && p.name)
         .map((p) => ({
