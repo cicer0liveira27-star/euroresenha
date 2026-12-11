@@ -59,6 +59,16 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
     run: () => recomputeBudgets(),
   },
   {
+    // 11/12: reservas não custam saldo nem ocupam vaga no elenco. Desfaz o elenco 16 / MEI 6 de ontem
+    // (só se ainda estiver nesses valores).
+    key: '2026-12-11-reserva-gratis-elenco-15',
+    run: async () => {
+      const a = await GameConfig.updateOne({ singleton: 'main', 'squad.maxPlayers': 16 }, { $set: { 'squad.maxPlayers': 15 } });
+      const b = await GameConfig.updateOne({ singleton: 'main', 'squad.limits.MEI': 6 }, { $set: { 'squad.limits.MEI': 5 } });
+      return { maxPlayers: a.modifiedCount, mei: b.modifiedCount };
+    },
+  },
+  {
     // Informado pelo dono do jogo em 10/12: lesionados (sem data de retorno informada)
     key: '2026-12-10-lesionados-barca',
     run: () =>

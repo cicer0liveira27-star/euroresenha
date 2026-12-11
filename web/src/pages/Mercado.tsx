@@ -29,9 +29,9 @@ export default function Mercado() {
     try {
       await api(`/team/${kind}/${p._id}`, { method: 'POST' });
       if (kind === 'buy') {
-        // já escala: vaga livre de titular da posição, senão o banco
+        // já escala na vaga livre de titular da posição
         const where = await autoPlace(mine.team, mine.squad ?? [], formations, p).catch(() => 'elenco' as const);
-        toast.ok(where === 'titular' ? `${p.name} contratado e escalado como titular!` : where === 'banco' ? `${p.name} contratado para o banco de reservas!` : `${p.name} contratado (sem vaga livre na posição — ajuste em Meu time).`);
+        toast.ok(where === 'titular' ? `${p.name} contratado e escalado como titular!` : `${p.name} contratado (sem vaga livre na posição — ajuste em Meu time).`);
       } else toast.ok('Jogador vendido.');
       reload();
     } catch (e) { toast.err((e as Error).message); }

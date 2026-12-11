@@ -122,11 +122,12 @@ export default function MeuTime() {
   };
   const buyAndPlace = async (sl: Slot, p: any) => {
     try {
-      await api(`/team/buy/${p._id}`, { method: 'POST' });
       if (sl.bench) {
+        // reserva não é comprado: só entra no banco (não custa saldo)
         await persist(formation, starters, captain, { ...bench, [sl.pos]: p._id });
-        toast.ok(`${p.name} contratado para o banco!`);
+        toast.ok(`${p.name} está no banco!`);
       } else {
+        await api(`/team/buy/${p._id}`, { method: 'POST' });
         const next = starters.filter((s) => s !== sl.player?._id);
         next.push(p._id);
         await persist(formation, next, captain === sl.player?._id ? p._id : captain);
@@ -163,7 +164,9 @@ export default function MeuTime() {
   const totalSlots = Object.values(need).reduce((a, b) => a + b, 0);
   const starterPlayers = starters.map((id) => byId.get(id)).filter(Boolean);
   const maxStarterPrice = (pos: string) => Math.max(0, ...starterPlayers.filter((p: any) => p.position === pos).map((p: any) => p.price ?? 0));
-  const benchPlayers = Object.fromEntries(ORDER.map((k) => [k, bench[k] ? byId.get(bench[k]!) ?? null : null]));
+  // reservas podem vir do mercado (não estão no elenco): usa os dados que o servidor devolve
+  const benchById = new Map<string, any>([...(data.benchPlayers ?? []).map((p: any) => [String(p._id), p] as [string, any]), ...squad.map((p) => [p._id, p] as [string, any])]);
+  const benchPlayers = Object.fromEntries(ORDER.map((k) => [k, bench[k] ? benchById.get(bench[k]!) ?? null : null]));
   const maxPlayers = meta?.rules?.squad?.maxPlayers ?? 16;
 
   return (
@@ -205,7 +208,7 @@ export default function MeuTime() {
           {validation && !validation.ok && starters.length > 0 && <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-coral">{validation.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
         </Section>
         <Section title="Fora da escalação" kicker={`${free.length} no elenco sem vaga`}>
-          {!squad.length ? <Empty title="Elenco vazio">Toque numa vaga do campo para contratar, ou use o <Link to="/mercado" className="underline">mercado</Link>. Até {maxPlayers} jogadores (11 titulares + 5 reservas), no máximo {meta?.rules?.squad?.maxPerClub} por clube.</Empty> : (
+          {!squad.length ? <Empty title="Elenco vazio">Toque numa vaga do campo para contratar, ou use o <Link to="/mercado" className="underline">mercado</Link>. Até {maxPlayers} jogadores (os reservas não contam nem custam saldo), no máximo {meta?.rules?.squad?.maxPerClub} por clube.</Empty> : (
             <div className="card divide-y divide-white/6">
               {ORDER.flatMap((pos) => free.filter((p) => p.position === pos)).map((p) => (
                 <div key={p._id} className="flex items-center gap-3 px-3 py-2">

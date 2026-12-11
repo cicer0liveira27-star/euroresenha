@@ -113,23 +113,24 @@ export async function validateLineup(
 }
 
 /**
- * Reservas: no máximo 1 por posição, do próprio elenco, fora dos titulares e na posição certa.
- * Entradas que não cumprem isso são descartadas (o banco é opcional).
+ * Reservas (como no Cartola): 1 por posição, NÃO custam saldo e podem ser qualquer jogador ativo
+ * — do elenco ou do mercado — fora dos titulares, na posição certa e com preço igual ou menor que o
+ * do titular mais caro da posição. Entradas que não cumprem isso são descartadas (o banco é opcional).
  */
 export async function sanitizeBench(squad: unknown[], starters: unknown[], bench: Partial<Record<Position, string | null | undefined>> | undefined) {
   const out: Partial<Record<Position, Types.ObjectId>> = {};
   if (!bench) return out;
-  const squadIds = new Set(squad.map(String));
   const starterIds = new Set(starters.map(String));
   const ids = Object.values(bench).filter((v): v is string => !!v && Types.ObjectId.isValid(v));
-  const players = await Player.find({ _id: { $in: [...ids, ...[...starterIds].filter((i) => Types.ObjectId.isValid(i))] } }).select('position price').lean();
+  const players = await Player.find({ _id: { $in: [...ids, ...[...starterIds].filter((i) => Types.ObjectId.isValid(i))] } }).select('position price active').lean();
+  const activeIds = new Set(players.filter((p) => p.active !== false).map((p) => String(p._id)));
   const posOf = new Map(players.map((p) => [String(p._id), p.position]));
   const priceOf = new Map(players.map((p) => [String(p._id), p.price ?? 0]));
   // reserva custa no máximo o titular mais caro da mesma posição
   const maxStarter = (pos: Position) => Math.max(0, ...[...starterIds].filter((i) => posOf.get(i) === pos).map((i) => priceOf.get(i) ?? 0));
   const used = new Set<string>();
   for (const [k, v] of Object.entries(bench) as [Position, string | null | undefined][]) {
-    if (!v || used.has(v) || !squadIds.has(v) || starterIds.has(v) || posOf.get(v) !== k) continue;
+    if (!v || used.has(v) || !activeIds.has(v) || starterIds.has(v) || posOf.get(v) !== k) continue;
     if ((priceOf.get(v) ?? 0) > maxStarter(k)) continue;
     out[k] = new Types.ObjectId(v);
     used.add(v);

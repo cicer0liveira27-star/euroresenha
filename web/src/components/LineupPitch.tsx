@@ -80,7 +80,7 @@ export function SlotList({ slots, bench, captain, luxury, disabled, onSlot, onLu
       </ul>
       <div className="border-y border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] font-bold uppercase tracking-[0.2em] text-mute">Reservas</div>
       <ul>{['GOL', 'LAT', 'ZAG', 'MEI', 'ATA'].map((pos) => row({ pos, index: 0, player: bench[pos] ?? null, bench: true }, `r-${pos}`))}</ul>
-      <p className="px-3 py-2 text-[11px] leading-snug text-mute">Reserva custa no máximo o titular mais caro da posição. Entra se o titular não jogar. ★ Luxo: troca o titular da posição com pior pontuação, se pontuar mais que ele.</p>
+      <p className="px-3 py-2 text-[11px] leading-snug text-mute">Reserva não custa saldo: vale qualquer jogador de preço igual ou menor que o titular mais caro da posição. Entra se o titular não jogar. ★ Luxo: troca o titular da posição com pior pontuação, se pontuar mais que ele.</p>
     </div>
   );
 }

@@ -52,9 +52,9 @@ export const DEFAULT_GAME_CONFIG = {
   initialBudget: 100,
   captainMultiplier: 2,
   squad: {
-    maxPlayers: 16, // 11 titulares + 5 reservas (1 por posição)
+    maxPlayers: 15, // reservas não ocupam vaga no elenco
     maxPerClub: 3,
-    limits: { GOL: 2, ZAG: 4, LAT: 3, MEI: 6, ATA: 4 } as Record<Position, number>,
+    limits: { GOL: 2, ZAG: 4, LAT: 3, MEI: 5, ATA: 4 } as Record<Position, number>,
   },
   // Formações: quantidade de titulares por posição (sempre 1 GOL + 10 de linha)
   formations: {

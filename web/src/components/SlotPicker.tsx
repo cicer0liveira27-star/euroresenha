@@ -78,7 +78,7 @@ export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, ma
             <h2 className="h-display text-2xl">{slot.bench ? 'Reserva: ' : cur ? 'Trocar ' : 'Escolher '}{POS_LABEL[slot.pos]?.toLowerCase()}</h2>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-xs text-mute">Saldo <b className="text-flood">{cr(budget)}</b></span>
+            {!slot.bench && <span className="text-xs text-mute">Saldo <b className="text-flood">{cr(budget)}</b></span>}
             <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-full p-2 hover:bg-white/8"><X className="h-5 w-5" /></button>
           </div>
         </div>
@@ -100,7 +100,7 @@ export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, ma
 
           {slot.bench && marketOpen && (
             <p className="border-b border-white/8 px-4 py-2 text-xs text-mute">
-              {maxPrice ? <>Reserva pode custar até <b className="text-flood">{cr(maxPrice)}</b> (o titular mais caro da posição).</> : 'Escale um titular nesta posição antes de escolher o reserva.'}
+              {maxPrice ? <>O reserva <b>não custa saldo</b>: escolha qualquer jogador de até <b className="text-flood">{cr(maxPrice)}</b> (o titular mais caro da posição).</> : 'Escale um titular nesta posição antes de escolher o reserva.'}
             </p>
           )}
           {!marketOpen ? (
@@ -131,11 +131,11 @@ export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, ma
                 {loading && !data ? <p className="p-4 text-sm text-mute">Carregando…</p> : !market.length ? <p className="p-4 text-sm text-mute">Nenhum jogador encontrado.</p> : (
                   <div className="divide-y divide-white/6">
                     {market.map((p) => {
-                      const cant = (p.price ?? 0) > budget || (maxPrice != null && (p.price ?? 0) > maxPrice);
+                      const cant = slot.bench ? (maxPrice != null && (p.price ?? 0) > maxPrice) : (p.price ?? 0) > budget;
                       return (
                         <Row key={p._id} p={p} right={
                           <button className="btn-primary px-3 py-1.5 text-xs" disabled={busy !== null || cant || p.status === 'indisponivel'} title={cant ? (maxPrice != null && (p.price ?? 0) > maxPrice ? 'Acima do teto do reserva' : 'Saldo insuficiente') : undefined} onClick={() => buy(p)}>
-                            {busy === p._id ? '…' : 'Contratar'}
+                            {busy === p._id ? '…' : slot.bench ? 'No banco' : 'Contratar'}
                           </button>
                         } />
                       );

@@ -87,7 +87,9 @@ r.get('/', ah(async (req, res) => {
   }
   const squadValue = Math.round(squad.reduce((a, p) => a + (p.price ?? 0), 0) * 10) / 10;
   const coach = (team as any).coach ? await Coach.findById((team as any).coach).populate('club', 'name shortName crest leagueKey').lean() : null;
-  res.json({ team, squad, coach, validation, marketOpen: await isMarketOpen(), currentRodada: rodada, nextRodada: await nextOpenRodada(), live, livePoints, squadValue });
+  const benchIds = Object.values(((team.toObject() as any).bench ?? {}) as Record<string, unknown>).filter(Boolean);
+  const benchPlayers = benchIds.length ? await Player.find({ _id: { $in: benchIds } }).populate('club', 'name shortName crest leagueKey').lean() : [];
+  res.json({ team, squad, benchPlayers, coach, validation, marketOpen: await isMarketOpen(), currentRodada: rodada, nextRodada: await nextOpenRodada(), live, livePoints, squadValue });
 }));
 
 r.post('/', ah(async (req, res) => {
