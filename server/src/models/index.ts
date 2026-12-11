@@ -197,6 +197,7 @@ const fantasyTeamSchema = new Schema(
     formation: { type: String, default: '4-3-3' },
     starters: [{ type: Schema.Types.ObjectId, ref: 'Player' }],
     captain: { type: Schema.Types.ObjectId, ref: 'Player' },
+    bench: { GOL: { type: Schema.Types.ObjectId, ref: 'Player' }, ZAG: { type: Schema.Types.ObjectId, ref: 'Player' }, LAT: { type: Schema.Types.ObjectId, ref: 'Player' }, MEI: { type: Schema.Types.ObjectId, ref: 'Player' }, ATA: { type: Schema.Types.ObjectId, ref: 'Player' } }, // reservas: 1 por posição
     lineupValid: { type: Boolean, default: false }, // escalação passou na validação completa ao ser salva
     totalPoints: { type: Number, default: 0 },
   },
@@ -213,8 +214,9 @@ const lineupSnapshotSchema = new Schema(
     formation: String,
     starters: [{ type: Schema.Types.ObjectId, ref: 'Player' }],
     captain: { type: Schema.Types.ObjectId, ref: 'Player' },
+    bench: { GOL: { type: Schema.Types.ObjectId, ref: 'Player' }, ZAG: { type: Schema.Types.ObjectId, ref: 'Player' }, LAT: { type: Schema.Types.ObjectId, ref: 'Player' }, MEI: { type: Schema.Types.ObjectId, ref: 'Player' }, ATA: { type: Schema.Types.ObjectId, ref: 'Player' } },
     points: { type: Number, default: 0 },
-    players: [{ player: { type: Schema.Types.ObjectId, ref: 'Player' }, points: Number, captain: Boolean, _id: false }],
+    players: [{ player: { type: Schema.Types.ObjectId, ref: 'Player' }, points: Number, captain: Boolean, subFor: { type: Schema.Types.ObjectId, ref: 'Player' }, _id: false }],
   },
   { timestamps: true },
 );

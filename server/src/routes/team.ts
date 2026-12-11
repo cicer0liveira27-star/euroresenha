@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { FantasyTeam, LineupSnapshot, Player, Transaction } from '../models/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ah, parse } from '../middleware/errors.js';
-import { buy, GameError, sell, validateLineup } from '../services/fantasy.js';
+import { buy, GameError, sanitizeBench, sell, validateLineup } from '../services/fantasy.js';
 import { getGameConfig } from '../services/gameConfig.js';
 import { DEFAULT_KIT, KIT_COLLARS, KIT_PATTERNS, KIT_SPONSORS } from '../config/kit.js';
 import { currentRodada, isMarketOpen, nextOpenRodada, pointsByPlayer } from '../services/rodadas.js';
@@ -95,7 +95,12 @@ r.post('/sell/:playerId', ah(async (req, res) => {
 r.put('/lineup', ah(async (req, res) => {
   await requireOpenMarket();
   const body = parse(
-    z.object({ formation: z.string(), starters: z.array(z.string().regex(/^[a-f0-9]{24}$/)).max(11), captain: z.string().regex(/^[a-f0-9]{24}$/).nullable().optional() }),
+    z.object({
+      formation: z.string(),
+      starters: z.array(z.string().regex(/^[a-f0-9]{24}$/)).max(11),
+      captain: z.string().regex(/^[a-f0-9]{24}$/).nullable().optional(),
+      bench: z.partialRecord(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.string().regex(/^[a-f0-9]{24}$/).nullable()).optional(),
+    }),
     req.body,
   );
   const team = await requireTeam(req.user!.id);
@@ -104,6 +109,8 @@ r.put('/lineup', ah(async (req, res) => {
   team.formation = body.formation;
   team.set('starters', body.starters);
   team.set('captain', body.captain ?? undefined);
+  if (body.bench !== undefined) team.set('bench', await sanitizeBench(team.squad, body.starters, body.bench as any));
+  else team.set('bench', await sanitizeBench(team.squad, body.starters, Object.fromEntries(Object.entries((team.toObject() as any).bench ?? {}).map(([k, v]) => [k, v ? String(v) : null]))));
   const validation = await validateLineup(team, cfg);
   team.lineupValid = validation.ok;
   await team.save(); // salva rascunho mesmo incompleto; só pontua se foi salva válida

@@ -74,7 +74,7 @@ export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, on
         <div className="flex items-center justify-between border-b border-white/8 px-4 py-3">
           <div>
             <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-flood">{slot.pos}</div>
-            <h2 className="h-display text-2xl">{cur ? 'Trocar ' : 'Escolher '}{POS_LABEL[slot.pos]?.toLowerCase()}</h2>
+            <h2 className="h-display text-2xl">{slot.bench ? 'Reserva: ' : cur ? 'Trocar ' : 'Escolher '}{POS_LABEL[slot.pos]?.toLowerCase()}</h2>
           </div>
           <div className="flex items-center gap-3">
             <span className="text-xs text-mute">Saldo <b className="text-flood">{cr(budget)}</b></span>
@@ -85,12 +85,12 @@ export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, on
         <div className="overflow-y-auto">
           {cur && (
             <div className="border-b border-white/8 p-3">
-              <div className="mb-2 text-[11px] uppercase tracking-wide text-mute">Em campo</div>
+              <div className="mb-2 text-[11px] uppercase tracking-wide text-mute">{slot.bench ? 'No banco' : 'Em campo'}</div>
               <div className="card">
                 <Row p={cur} right={null} />
                 <div className="flex gap-2 border-t border-white/6 p-2">
-                  <button className="btn-ghost flex-1 text-xs" disabled={!marketOpen || captain === cur._id} onClick={onCaptain}><Crown className="h-4 w-4" />{captain === cur._id ? 'É o capitão' : 'Capitão'}</button>
-                  <button className="btn-ghost flex-1 text-xs" disabled={!marketOpen} onClick={onRemove}><UserMinus className="h-4 w-4" />Tirar do time</button>
+                  {!slot.bench && <button className="btn-ghost flex-1 text-xs" disabled={!marketOpen || captain === cur._id} onClick={onCaptain}><Crown className="h-4 w-4" />{captain === cur._id ? 'É o capitão' : 'Capitão'}</button>}
+                  <button className="btn-ghost flex-1 text-xs" disabled={!marketOpen} onClick={onRemove}><UserMinus className="h-4 w-4" />{slot.bench ? 'Tirar do banco' : 'Tirar do time'}</button>
                   <Link to={`/jogador/${cur._id}`} className="btn-ghost flex-1 text-xs">Ver</Link>
                 </div>
               </div>
@@ -105,7 +105,7 @@ export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, on
                 <div className="border-b border-white/8 py-2">
                   <div className="px-4 pb-1 text-[11px] uppercase tracking-wide text-mute">No seu elenco</div>
                   <div className="divide-y divide-white/6">
-                    {bench.map((p) => <Row key={p._id} p={p} onClick={() => onPlace(p)} right={<button className="btn-primary px-3 py-1.5 text-xs" onClick={() => onPlace(p)}>Escalar</button>} />)}
+                    {bench.map((p) => <Row key={p._id} p={p} onClick={() => onPlace(p)} right={<button className="btn-primary px-3 py-1.5 text-xs" onClick={() => onPlace(p)}>{slot.bench ? 'No banco' : 'Escalar'}</button>} />)}
                   </div>
                 </div>
               )}

@@ -60,12 +60,16 @@ export async function sell(team: Team, playerId: string) {
   const price = player?.price ?? 0;
   const pid = new Types.ObjectId(playerId);
   const isCaptain = String(team.captain) === playerId;
+  // sai também do banco de reservas
+  const unset: Record<string, 1> = {};
+  if (isCaptain) unset.captain = 1;
+  for (const k of ['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']) if (String((team as any).bench?.[k] ?? '') === playerId) unset[`bench.${k}`] = 1;
   const updated = await FantasyTeam.findOneAndUpdate(
     { _id: team._id, squad: team.squad, budget: team.budget },
     {
       $pull: { squad: pid, starters: pid },
       $set: { budget: round1((team.budget ?? 0) + price) },
-      ...(isCaptain ? { $unset: { captain: 1 } } : {}),
+      ...(Object.keys(unset).length ? { $unset: unset } : {}),
     },
     { new: true },
   );
@@ -106,4 +110,25 @@ export async function validateLineup(
     if (players.some((p) => !p.active)) errors.push('Há titular que saiu das 5 ligas.');
   }
   return { ok: errors.length === 0, errors };
+}
+
+/**
+ * Reservas: no máximo 1 por posição, do próprio elenco, fora dos titulares e na posição certa.
+ * Entradas que não cumprem isso são descartadas (o banco é opcional).
+ */
+export async function sanitizeBench(squad: unknown[], starters: unknown[], bench: Partial<Record<Position, string | null | undefined>> | undefined) {
+  const out: Partial<Record<Position, Types.ObjectId>> = {};
+  if (!bench) return out;
+  const squadIds = new Set(squad.map(String));
+  const starterIds = new Set(starters.map(String));
+  const ids = Object.values(bench).filter((v): v is string => !!v && Types.ObjectId.isValid(v));
+  const players = await Player.find({ _id: { $in: ids } }).select('position').lean();
+  const posOf = new Map(players.map((p) => [String(p._id), p.position]));
+  const used = new Set<string>();
+  for (const [k, v] of Object.entries(bench) as [Position, string | null | undefined][]) {
+    if (!v || used.has(v) || !squadIds.has(v) || starterIds.has(v) || posOf.get(v) !== k) continue;
+    out[k] = new Types.ObjectId(v);
+    used.add(v);
+  }
+  return out;
 }

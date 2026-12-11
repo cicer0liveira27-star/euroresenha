@@ -5,7 +5,7 @@ import type { Kit as KitT } from '../lib/kit';
 import { cr, pts } from '../lib/format';
 
 export interface SlotPlayer { _id: string; name: string; photo?: string; position?: string; price?: number; club?: { shortName?: string; name?: string; crest?: string } | null }
-export interface Slot { pos: string; index: number; player: SlotPlayer | null }
+export interface Slot { pos: string; index: number; player: SlotPlayer | null; bench?: boolean }
 
 const SHORT: Record<string, string> = { GOL: 'GOL', ZAG: 'ZAG', LAT: 'LAT', MEI: 'MEI', ATA: 'ATA' };
 
@@ -82,6 +82,49 @@ export function LineupPitch({ need, starters, captain, kit, live, disabled, onSl
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+const BENCH_POS = ['GOL', 'ZAG', 'LAT', 'MEI', 'ATA'];
+
+/** Banco de reservas no estilo Cartola: uma vaga por posição. Tocar abre a lista da posição. */
+export function BenchRow({ bench, kit, disabled, onSlot, live }: {
+  bench: Record<string, SlotPlayer | null | undefined>;
+  kit?: Partial<KitT> | null;
+  disabled?: boolean;
+  live?: Record<string, number>;
+  onSlot: (slot: Slot) => void;
+}) {
+  return (
+    <div className="mt-3 rounded-2xl border border-white/10 bg-pitch-950/50 p-3">
+      <div className="mb-2 text-[11px] font-bold uppercase tracking-[0.2em] text-mute">Banco de reservas</div>
+      <div className="grid grid-cols-5 gap-1">
+        {BENCH_POS.map((pos) => {
+          const p = bench[pos] ?? null;
+          return (
+            <button key={pos} type="button" disabled={disabled && !p} onClick={() => onSlot({ pos, index: 0, player: p, bench: true })}
+              aria-label={p ? `Reserva ${pos}: ${p.name}. Trocar` : `Reserva ${pos} vazia. Escolher jogador`}
+              className="group flex flex-col items-center text-center focus:outline-none">
+              {p ? (
+                <div className="relative">
+                  {p.photo
+                    ? <Img src={p.photo} alt={p.name} className="h-11 w-11 rounded-full bg-pitch-800 object-cover object-top ring-2 ring-white/15 group-hover:ring-flood" fallback={<Kit kit={kit} size={36} showSponsor={false} />} />
+                    : <Kit kit={kit} size={44} showSponsor={false} title={p.name} />}
+                  {live && <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded bg-pitch-950/90 px-1 text-[10px] font-bold text-flood">{pts(live[p._id] ?? 0)}</span>}
+                </div>
+              ) : (
+                <span className="grid h-11 w-11 place-items-center rounded-full border-2 border-dashed border-white/30 text-white/70 transition group-hover:border-flood group-hover:text-flood group-focus-visible:border-flood">
+                  <Plus className="h-5 w-5" aria-hidden />
+                </span>
+              )}
+              <div className="mt-1 w-full truncate text-[10px] font-semibold">{p ? p.name : ''}</div>
+              <div className="text-[10px] font-bold tracking-wide text-mute">{pos}{p ? ` · ${cr(p.price)}` : ''}</div>
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-[11px] text-mute">Se um titular não entrar em campo, o reserva da mesma posição entra no lugar (sem a braçadeira de capitão).</p>
     </div>
   );
 }

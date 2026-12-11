@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { FantasyTeam, LineupSnapshot, Match, Player, PlayerMatchStat, Rodada } from '../models/index.js';
 import { priceAfterRound } from '../scoring/engine.js';
+import { applySubstitutions, POSITIONS, type Pos } from '../scoring/substitutions.js';
 import { getGameConfig } from './gameConfig.js';
 import { validateLineup } from './fantasy.js';
 
@@ -69,9 +70,9 @@ export async function isMarketOpen() {
 export async function pointsByPlayer(start: Date, end: Date, playerIds: unknown[]) {
   const rows = await PlayerMatchStat.aggregate([
     { $match: { player: { $in: playerIds }, kickoff: { $gte: start, $lte: end } } },
-    { $group: { _id: '$player', points: { $sum: '$points' }, games: { $sum: 1 } } },
+    { $group: { _id: '$player', points: { $sum: '$points' }, games: { $sum: 1 }, played: { $sum: { $cond: [{ $gt: ['$minutes', 0] }, 1, 0] } } } },
   ]);
-  return new Map(rows.map((r) => [String(r._id), { points: Math.round(r.points * 10) / 10, games: r.games }]));
+  return new Map(rows.map((r) => [String(r._id), { points: Math.round(r.points * 10) / 10, games: r.games, played: r.played as number }]));
 }
 
 async function freeze(rodada: InstanceType<typeof Rodada>) {
@@ -84,7 +85,7 @@ async function freeze(rodada: InstanceType<typeof Rodada>) {
     if (!check.ok) continue; // escalação inválida/incompleta não pontua
     await LineupSnapshot.updateOne(
       { team: t._id, rodada: rodada._id },
-      { $set: { rodadaNumber: rodada.number, formation: t.formation, starters: t.starters, captain: t.captain } },
+      { $set: { rodadaNumber: rodada.number, formation: t.formation, starters: t.starters, captain: t.captain, bench: t.bench ?? {} } },
       { upsert: true },
     );
   }
@@ -95,16 +96,35 @@ async function freeze(rodada: InstanceType<typeof Rodada>) {
 export async function scoreRodada(rodada: InstanceType<typeof Rodada>, final = true) {
   const cfg = await getGameConfig();
   const snaps = await LineupSnapshot.find({ rodada: rodada._id });
-  const allIds = [...new Set(snaps.flatMap((s) => s.starters.map(String)))];
+  const benchIds = (s: InstanceType<typeof LineupSnapshot>) => POSITIONS.map((k) => (s.bench as any)?.[k]).filter(Boolean).map(String);
+  const allIds = [...new Set(snaps.flatMap((s) => [...s.starters.map(String), ...benchIds(s)]))];
   const pts = await pointsByPlayer(rodada.start, rodada.end, allIds.map((i) => new Types.ObjectId(i)));
+  // posição e clube de cada um; jogos dos clubes na rodada (para saber se o jogo já foi lido)
+  const info = await Player.find({ _id: { $in: allIds } }).select('position club').lean();
+  const posOf = new Map(info.map((p) => [String(p._id), p.position as Pos]));
+  const clubOf = new Map(info.map((p) => [String(p._id), String(p.club ?? '')]));
+  const clubs = [...new Set([...clubOf.values()].filter(Boolean))];
+  const matches = await Match.find({ kickoff: { $gte: rodada.start, $lte: rodada.end }, $or: [{ home: { $in: clubs } }, { away: { $in: clubs } }] }).select('home away status statsStatus').lean();
+  const clubSettled = new Map<string, boolean>();
+  for (const c of clubs) {
+    const ms = matches.filter((m) => String(m.home) === c || String(m.away) === c);
+    clubSettled.set(c, ms.every((m) => m.status === 'adiado' || m.status === 'cancelado' || (m.status === 'encerrado' && m.statsStatus !== 'pendente')));
+  }
   for (const s of snaps) {
     let total = 0;
-    const players = s.starters.map((p) => {
-      const base = pts.get(String(p))?.points ?? 0;
-      const cap = String(p) === String(s.captain);
+    const lineup = applySubstitutions(
+      s.starters.map(String),
+      Object.fromEntries(POSITIONS.map((k) => [k, (s.bench as any)?.[k] ? String((s.bench as any)[k]) : undefined])),
+      (id) => posOf.get(id),
+      (id) => (pts.get(id)?.played ?? 0) > 0,
+      (id) => clubSettled.get(clubOf.get(id) ?? '') ?? false,
+    );
+    const players = lineup.map(({ player, subFor }) => {
+      const base = pts.get(player)?.points ?? 0;
+      const cap = !subFor && player === String(s.captain); // reserva não herda a braçadeira
       const v = cap ? base * cfg.captainMultiplier : base;
       total += v;
-      return { player: p, points: Math.round(v * 10) / 10, captain: cap };
+      return { player: new Types.ObjectId(player), points: Math.round(v * 10) / 10, captain: cap, ...(subFor ? { subFor: new Types.ObjectId(subFor) } : {}) };
     });
     s.set('players', players);
     s.points = Math.round(total * 10) / 10;

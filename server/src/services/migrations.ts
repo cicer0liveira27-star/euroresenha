@@ -1,4 +1,4 @@
-import { Migration, Player } from '../models/index.js';
+import { GameConfig, Migration, Player } from '../models/index.js';
 import { setRodadaLock } from './rodadas.js';
 
 /** Cada ajuste roda uma única vez por banco; o resultado fica registrado na coleção migrations. */
@@ -13,6 +13,16 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
     // Informado pelo dono do jogo: Marc Cucurella é lateral esquerdo (a súmula só dizia "Defender").
     key: '2026-12-10-cucurella-lateral',
     run: () => Player.updateMany({ normName: /cucurella/ }, { $set: { position: 'LAT', positionLocked: true } }),
+  },
+  {
+    // Banco de reservas (1 por posição): elenco passa de 15 para 16 e o limite de MEI de 5 para 6
+    // (4-5-1/3-5-2 com reserva de meio). Só muda se ainda estiver no valor padrão antigo.
+    key: '2026-12-11-elenco-16-com-reservas',
+    run: async () => {
+      const a = await GameConfig.updateOne({ singleton: 'main', 'squad.maxPlayers': 15 }, { $set: { 'squad.maxPlayers': 16 } });
+      const b = await GameConfig.updateOne({ singleton: 'main', 'squad.limits.MEI': 5 }, { $set: { 'squad.limits.MEI': 6 } });
+      return { maxPlayers: a.modifiedCount, mei: b.modifiedCount };
+    },
   },
   {
     // Informado pelo dono do jogo em 10/12: lesionados (sem data de retorno informada)
