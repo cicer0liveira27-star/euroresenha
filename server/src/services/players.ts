@@ -114,3 +114,26 @@ export async function expireInjuries(now = new Date()) {
   }
   return { cleared };
 }
+
+/**
+ * Depois que o admin muda a tabela de preços: quem ainda está no preço inicial (nunca variou numa
+ * rodada) ganha o preço inicial novo; quem já variou só é ajustado aos novos limites mínimo/máximo.
+ */
+export async function repriceAfterConfigChange() {
+  const cfg = await getGameConfig();
+  let initial = 0;
+  let clamped = 0;
+  const cursor = Player.find({ position: { $exists: true } }).select('position price priceChangedAt seasonStats').cursor();
+  for await (const p of cursor) {
+    const before = p.price ?? 0;
+    if (!p.get('priceChangedAt')) {
+      p.price = initialPrice(p.position as any, p.seasonStats?.avgPoints ?? 0, cfg.pricing);
+      if (p.price !== before) initial++;
+    } else {
+      p.price = Math.min(cfg.pricing.max, Math.max(cfg.pricing.min, before));
+      if (p.price !== before) clamped++;
+    }
+    if (p.price !== before) await p.save();
+  }
+  return { initial, clamped };
+}

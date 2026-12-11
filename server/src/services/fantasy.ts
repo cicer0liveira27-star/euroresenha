@@ -136,3 +136,30 @@ export async function sanitizeBench(squad: unknown[], starters: unknown[], bench
   }
   return out;
 }
+
+/**
+ * Saldo de cada time refeito a partir do livro de transações:
+ * orçamento inicial atual − compras + vendas − preço do técnico contratado.
+ * Usado quando o admin muda o orçamento inicial (e para corrigir saldos antigos).
+ */
+export async function recomputeBudgets() {
+  const cfg = await (await import('./gameConfig.js')).getGameConfig();
+  const { Coach } = await import('../models/index.js');
+  const ledger = await Transaction.aggregate([
+    { $group: { _id: '$team', bought: { $sum: { $cond: [{ $eq: ['$type', 'compra'] }, '$price', 0] } }, sold: { $sum: { $cond: [{ $eq: ['$type', 'venda'] }, '$price', 0] } } } },
+  ]);
+  const byTeam = new Map(ledger.map((l) => [String(l._id), l]));
+  const teams = await FantasyTeam.find().select('budget coach');
+  let changed = 0;
+  for (const t of teams) {
+    const l = byTeam.get(String(t._id));
+    const coach = (t as any).coach ? await Coach.findById((t as any).coach).select('price').lean() : null;
+    const budget = round1((cfg.initialBudget ?? 0) - (l?.bought ?? 0) + (l?.sold ?? 0) - (coach?.price ?? 0));
+    if (budget !== t.budget) {
+      t.budget = budget;
+      await t.save();
+      changed++;
+    }
+  }
+  return { times: teams.length, ajustados: changed, orcamentoInicial: cfg.initialBudget };
+}

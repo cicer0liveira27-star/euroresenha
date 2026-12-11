@@ -7,10 +7,10 @@ import { requireAdmin } from '../middleware/auth.js';
 import { ah, parse } from '../middleware/errors.js';
 import { usageToday } from '../providers/http.js';
 import { getGameConfig, updateGameConfig } from '../services/gameConfig.js';
-import { rescoreAll } from '../services/players.js';
+import { repriceAfterConfigChange, rescoreAll } from '../services/players.js';
 import { processRodadas, rebuildRodadas, scoreRodada, setRodadaLock } from '../services/rodadas.js';
 import { currentSync, runDailyBudget, syncCalendar, syncMatchStats, syncPhotos, syncProfiles, syncWikidataPositions, syncStatsMatches } from '../services/sync.js';
-import { GameError } from '../services/fantasy.js';
+import { GameError, recomputeBudgets } from '../services/fantasy.js';
 import { background } from '../utils/background.js';
 
 const r = Router();
@@ -130,8 +130,32 @@ r.put('/config', ah(async (req, res) => {
       if (total !== 11 || f.GOL !== 1) throw new GameError(`Formação ${name}: precisa de 1 goleiro e 11 titulares.`);
     }
   }
-  res.json(await updateGameConfig(body as any));
+  const before = await getGameConfig();
+  const cfg = await updateGameConfig(body as any);
+  res.json({ ...cfg, applied: await applyConfigChanges(before, cfg) });
 }));
+
+/**
+ * Leva as mudanças de regra para o que já existe, em vez de valer só para o que vier depois:
+ * - orçamento inicial: saldo de todos os times refeito (orçamento novo − compras + vendas − técnico);
+ * - tabela de preços: preço inicial novo para quem nunca variou; limites para os demais;
+ * - formação removida: times nela passam para a primeira formação válida;
+ * - elenco/limites menores: só avisa (ninguém é vendido à força).
+ */
+async function applyConfigChanges(before: Awaited<ReturnType<typeof getGameConfig>>, after: Awaited<ReturnType<typeof getGameConfig>>) {
+  const out: Record<string, unknown> = {};
+  if (after.initialBudget !== before.initialBudget) out.orcamento = await recomputeBudgets();
+  if (JSON.stringify(before.pricing) !== JSON.stringify(after.pricing)) out.precos = await repriceAfterConfigChange();
+  const names = Object.keys(after.formations ?? {});
+  if (names.length && JSON.stringify(Object.keys(before.formations ?? {})) !== JSON.stringify(names)) {
+    const r = await FantasyTeam.updateMany({ formation: { $nin: names } }, { $set: { formation: names[0] } });
+    out.formacoes = { timesAjustados: r.modifiedCount, para: names[0] };
+  }
+  if (after.squad.maxPlayers < before.squad.maxPlayers) {
+    out.elencoAcimaDoLimite = await FantasyTeam.countDocuments({ [`squad.${after.squad.maxPlayers}`]: { $exists: true } });
+  }
+  return out;
+}
 
 r.post('/rescore', ah(async (_req, res) => {
   const n = await rescoreAll();

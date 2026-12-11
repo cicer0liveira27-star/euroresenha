@@ -166,7 +166,18 @@ function RulesTab() {
   if (!cfg) return <Loading />;
   const num = (v: string) => Number(v);
   const save = async () => {
-    try { await api('/admin/config', { method: 'PUT', body: { initialBudget: cfg.initialBudget, captainMultiplier: cfg.captainMultiplier, squad: cfg.squad, pricing: cfg.pricing, formations: cfg.formations } }); toast.ok('Regras salvas.'); reload(); } catch (e) { toast.err((e as Error).message); }
+    try {
+      const r = await api('/admin/config', { method: 'PUT', body: { initialBudget: cfg.initialBudget, captainMultiplier: cfg.captainMultiplier, squad: cfg.squad, pricing: cfg.pricing, formations: cfg.formations } });
+      const a = r.applied ?? {};
+      const parts = [
+        a.orcamento && `saldo de ${a.orcamento.ajustados} time(s) refeito com o orçamento de ${a.orcamento.orcamentoInicial} CR`,
+        a.precos && `${a.precos.initial} preço(s) inicial(is) recalculado(s), ${a.precos.clamped} ajustado(s) aos limites`,
+        a.formacoes?.timesAjustados && `${a.formacoes.timesAjustados} time(s) passaram para a formação ${a.formacoes.para}`,
+        a.elencoAcimaDoLimite && `${a.elencoAcimaDoLimite} time(s) com elenco acima do novo limite (precisam vender)`,
+      ].filter(Boolean);
+      toast.ok(parts.length ? `Regras salvas: ${parts.join('; ')}.` : 'Regras salvas.');
+      reload();
+    } catch (e) { toast.err((e as Error).message); }
   };
   return (
     <div>

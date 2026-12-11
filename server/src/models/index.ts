@@ -83,6 +83,7 @@ const playerSchema = new Schema(
     statusNote: String,
     price: { type: Number, default: 5, index: true },
     priceSetAt: Date,
+    priceChangedAt: Date, // última valorização/desvalorização por rodada
     seasonStats: {
       games: { type: Number, default: 0 },
       minutes: { type: Number, default: 0 },

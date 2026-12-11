@@ -162,6 +162,7 @@ export async function scoreRodada(rodada: InstanceType<typeof Rodada>, final = t
       const p = await Player.findById(r._id);
       if (!p) continue;
       p.price = priceAfterRound(p.price ?? 5, r.points, p.seasonStats?.avgPoints ?? 0, cfg.pricing);
+      p.set('priceChangedAt', new Date());
       await p.save();
     }
   }

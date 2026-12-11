@@ -4,6 +4,7 @@ import { DEFAULT_SCORING } from '../scoring/defaults.js';
 import { rescoreAll } from './players.js';
 import { background } from '../utils/background.js';
 import { syncCalendar } from './sync.js';
+import { recomputeBudgets } from './fantasy.js';
 
 /** Cada ajuste roda uma única vez por banco; o resultado fica registrado na coleção migrations. */
 const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
@@ -51,6 +52,11 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
     // Reabre a conferência de quem não foi travado pelo admin.
     key: '2026-12-11-posicoes-wikidata-todos',
     run: () => Player.updateMany({ positionLocked: { $ne: true } }, { $unset: { positionCheckedAt: 1 } }),
+  },
+  {
+    // 11/12: o orçamento inicial foi alterado no Admin e os saldos não acompanharam. Refaz pelo livro.
+    key: '2026-12-11-saldos-orcamento-inicial',
+    run: () => recomputeBudgets(),
   },
   {
     // Informado pelo dono do jogo em 10/12: lesionados (sem data de retorno informada)
