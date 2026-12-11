@@ -8,6 +8,7 @@ import { scoreLine } from '../scoring/engine.js';
 import { getGameConfig } from './gameConfig.js';
 import { upsertClub, upsertMatch, upsertPlayerFromLine, upsertSquadPlayer } from './linking.js';
 import { refreshCoaches, upsertCoach } from './coaches.js';
+import { applyPosition } from './positions.js';
 import { nameSimilarity, normalizeName } from '../utils/names.js';
 import { recomputePlayerSeason, ensureInitialPrices, expireInjuries } from './players.js';
 import { rebuildRodadas } from './rodadas.js';
@@ -323,8 +324,7 @@ export async function syncProfiles(trigger: Trigger = 'manual', max = 20, onlyGe
           if (prof.nationality) p.nationality = prof.nationality;
           if (prof.foot) p.foot = prof.foot;
           if (prof.height) p.height = prof.height;
-          if (prof.positionDetail) p.positionDetail = prof.positionDetail;
-          if (prof.position && !p.positionLocked) p.position = prof.position;
+          if (prof.position) applyPosition(p as any, prof.position, 'perfil', prof.positionDetail);
           if (prof.marketValue) p.marketValue = prof.marketValue;
           if (p.statusLocked) {
             // status definido pelo admin vale até ele mudar ou a data dele vencer
@@ -362,19 +362,20 @@ export async function syncProfiles(trigger: Trigger = 'manual', max = 20, onlyGe
   });
 }
 
-/** Filtro: defensores com posição só genérica da súmula, ainda não consultados no Wikidata. */
-const GENERIC_DEFENDER = {
+/** Jogadores ativos cuja posição ainda não foi conferida no Wikidata (nem travada pelo admin). */
+const POSITION_PENDING = {
   active: true,
-  position: 'ZAG' as const,
   positionLocked: { $ne: true },
-  $and: [{ $or: [{ positionDetail: null }, { positionDetail: '' }] }, { $or: [{ positionCheckedAt: null }, { positionCheckedAt: { $exists: false } }] }],
+  positionSource: { $nin: ['wikidata', 'admin'] as ('wikidata' | 'admin')[] },
+  $or: [{ positionCheckedAt: null }, { positionCheckedAt: { $exists: false } }],
 };
 
-export const pendingDefenderPositions = () => Player.countDocuments(GENERIC_DEFENDER);
+export const pendingDefenderPositions = () => Player.countDocuments(POSITION_PENDING);
 
 /**
- * 4c) Lateral x zagueiro pelo Wikidata (P413, "posição em campo"), sem gastar a cota da Highlightly.
- * Só mexe em quem a súmula marcou como "Defender" e ainda não tem a posição do perfil.
+ * 4c) Posição pelo Wikidata (P413, "posição em campo"), sem gastar cota da Highlightly.
+ * É a mesma base do Wikipédia, que o Google mostra no quadro do jogador. Vale para todas as
+ * posições e tem prioridade sobre as outras fontes (só o admin passa por cima).
  */
 export async function syncWikidataPositions(trigger: Trigger = 'manual', max = 100, timeBudgetMs = 200_000) {
   return guarded('posicoes-wikidata', async () => {
@@ -383,19 +384,18 @@ export async function syncWikidataPositions(trigger: Trigger = 'manual', max = 1
     await run.start();
     const t0 = Date.now();
     try {
-      const players = await Player.find(GENERIC_DEFENDER).sort({ price: -1, 'seasonStats.minutes': -1 }).limit(max).populate('club', 'name');
+      const players = await Player.find(POSITION_PENDING).sort({ price: -1, 'seasonStats.minutes': -1 }).limit(max).populate('club', 'name');
       for (const p of players) {
         if (Date.now() - t0 > timeBudgetMs) break;
         try {
-          const r = await wm.findDefenderRole({ name: p.name, fullName: p.fullName, birthDate: p.birthDate, clubName: (p.club as any)?.name });
+          const r = await wm.findPosition({ name: p.name, fullName: p.fullName, birthDate: p.birthDate, clubName: (p.club as any)?.name }, p.wikidataId);
           p.positionCheckedAt = new Date();
           if (r?.wikidataId) p.wikidataId = r.wikidataId;
           if (r?.position) {
-            if (r.position !== p.position) run.inc(r.position === 'LAT' ? 'viraramLateral' : 'viraramZagueiro');
-            else run.inc('confirmados');
-            p.position = r.position;
-            p.positionDetail = `${r.label} (Wikidata)`;
-          } else run.inc(r ? 'semPosicaoClara' : 'naoEncontrados');
+            const before = p.position;
+            applyPosition(p as any, r.position, 'wikidata', `${r.label} (Wikidata)`);
+            run.inc(before !== p.position ? 'posicoesCorrigidas' : 'confirmadas');
+          } else run.inc(r ? 'semPosicaoNoWikidata' : 'naoEncontrados');
           await p.save();
         } catch (e) {
           run.err(e, `jogador ${p.name}`);

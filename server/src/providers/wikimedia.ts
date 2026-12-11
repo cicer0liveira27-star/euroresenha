@@ -95,11 +95,24 @@ export class WikimediaPhotos {
     return this.fileInfo(file, hit.entity.id);
   }
 
-  /** Posição em campo (P413) do jogador, só para separar lateral de zagueiro. */
-  async findDefenderRole(q: PhotoQuery): Promise<{ position: 'LAT' | 'ZAG' | null; label?: string; wikidataId?: string } | null> {
-    const hit = await this.findEntity(q, false);
-    if (!hit) return null;
-    return { ...defenderRole(hit.entity, hit.labels), wikidataId: hit.entity.id };
+  /** Posição em campo (P413) do jogador. Com o id do Wikidata já conhecido, pula a busca por nome. */
+  async findPosition(q: PhotoQuery, wikidataId?: string | null): Promise<{ position: 'GOL' | 'ZAG' | 'LAT' | 'MEI' | 'ATA' | null; label?: string; wikidataId?: string } | null> {
+    let entity: WdEntity | undefined;
+    let labels = new Map<string, string[]>();
+    if (wikidataId) {
+      entity = (await this.entities([wikidataId], 'labels|claims'))[0];
+      if (entity) {
+        const refs = await this.entities(claimIds(entity, 'P413'), 'labels');
+        labels = new Map(refs.map((t) => [t.id, [t.labels?.en?.value, t.labels?.pt?.value].filter(Boolean) as string[]]));
+      }
+    }
+    if (!entity) {
+      const hit = await this.findEntity(q, false);
+      if (!hit) return null;
+      entity = hit.entity;
+      labels = hit.labels;
+    }
+    return { ...wikidataPosition(entity, labels), wikidataId: entity.id };
   }
 
   async fileInfo(file: string, wikidataId: string): Promise<FoundPhoto | null> {
@@ -133,4 +146,36 @@ export function defenderRole(e: WdEntity, labels: Map<string, string[]>): { posi
     if (/(cent(re|er)|central)[\s-]*(back|defender)|sweeper|libero|stopper/.test(l)) return { position: 'ZAG', label };
   }
   return { position: null };
+}
+
+/**
+ * Posição do jogador a partir da "posição em campo" (P413) do Wikidata — a mesma base do Wikipédia,
+ * de onde vem o quadro do Google. Usa a declaração preferida; se não houver, a primeira com
+ * posição específica; "defender"/"midfielder" genéricos só valem se não houver nada melhor.
+ */
+export function wikidataPosition(e: WdEntity, labels: Map<string, string[]>): { position: 'GOL' | 'ZAG' | 'LAT' | 'MEI' | 'ATA' | null; label?: string } {
+  const claims = e.claims?.P413 ?? [];
+  const ordered = [...claims.filter((c) => c.rank === 'preferred'), ...claims.filter((c) => c.rank !== 'preferred' && c.rank !== 'deprecated')];
+  let generic: { position: 'ZAG' | 'MEI' | 'ATA' | 'GOL'; label: string } | null = null;
+  for (const c of ordered) {
+    const id = c.mainsnak?.datavalue?.value?.id as string | undefined;
+    const label = id ? labels.get(id)?.[0] : undefined;
+    if (!label) continue;
+    const m = mapWikidataPositionLabel(label);
+    if (!m) continue;
+    if (m.specific) return { position: m.position, label };
+    generic ??= { position: m.position as any, label };
+  }
+  return generic ?? { position: null };
+}
+
+export function mapWikidataPositionLabel(label: string): { position: 'GOL' | 'ZAG' | 'LAT' | 'MEI' | 'ATA'; specific: boolean } | null {
+  const l = label.toLowerCase().trim();
+  if (/goal\s*keeper|goalie/.test(l)) return { position: 'GOL', specific: true };
+  if (/(left|right|full|wing)[\s-]*back|lateral/.test(l)) return { position: 'LAT', specific: true };
+  if (/(cent(re|er)|central)[\s-]*(back|defender)|sweeper|libero|stopper/.test(l)) return { position: 'ZAG', specific: true };
+  if (/midfield/.test(l)) return { position: 'MEI', specific: l !== 'midfielder' };
+  if (/wing(er)?$|winger|forward|striker|attacker/.test(l)) return { position: 'ATA', specific: true };
+  if (/^defender$/.test(l)) return { position: 'ZAG', specific: false };
+  return null;
 }

@@ -182,8 +182,11 @@ r.put('/players/:id/posicao', ah(async (req, res) => {
   if (body.position) {
     p.position = body.position;
     p.positionLocked = true;
+    p.positionSource = 'admin';
   } else {
     p.positionLocked = false;
+    p.positionSource = undefined;
+    p.positionCheckedAt = undefined; // a busca no Wikidata confere de novo
     p.profileSyncedAt = undefined; // o próximo sync de perfis busca a posição na fonte de novo
   }
   await p.save();

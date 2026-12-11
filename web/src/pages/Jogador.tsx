@@ -122,7 +122,7 @@ function PositionAdmin({ player, onSaved }: { player: any; onSaved: () => void }
     <div className="card mt-4 space-y-2 p-4 text-sm">
       <p className="text-[11px] uppercase tracking-wide text-mute">Admin · Posição</p>
       <p className="text-xs text-mute">
-        {player.positionLocked ? 'Definida pelo admin.' : player.positionDetail ? `Da fonte: ${player.positionDetail}.` : 'Genérica (só a súmula); o perfil ainda não foi buscado.'}
+        {player.positionLocked ? 'Definida pelo admin.' : player.positionDetail ? `Fonte: ${player.positionDetail}.` : 'Ainda não conferida no Wikidata.'}
       </p>
       <div className="flex gap-2">
         <select value={pos} onChange={(e) => setPos(e.target.value)} className="input w-auto">

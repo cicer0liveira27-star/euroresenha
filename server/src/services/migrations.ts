@@ -16,7 +16,7 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
   {
     // Informado pelo dono do jogo: Marc Cucurella é lateral esquerdo (a súmula só dizia "Defender").
     key: '2026-12-10-cucurella-lateral',
-    run: () => Player.updateMany({ normName: /cucurella/ }, { $set: { position: 'LAT', positionLocked: true } }),
+    run: () => Player.updateMany({ normName: /cucurella/ }, { $set: { position: 'LAT', positionLocked: true, positionSource: 'admin' } }),
   },
   {
     // Banco de reservas (1 por posição): elenco passa de 15 para 16 e o limite de MEI de 5 para 6
@@ -45,6 +45,12 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
       background(syncCalendar('automatico').catch((e) => console.error('[tecnicos]', e)));
       return { started: true };
     },
+  },
+  {
+    // 11/12: posições passam a vir do Wikidata para todos (antes só lateral x zagueiro).
+    // Reabre a conferência de quem não foi travado pelo admin.
+    key: '2026-12-11-posicoes-wikidata-todos',
+    run: () => Player.updateMany({ positionLocked: { $ne: true } }, { $unset: { positionCheckedAt: 1 } }),
   },
   {
     // Informado pelo dono do jogo em 10/12: lesionados (sem data de retorno informada)

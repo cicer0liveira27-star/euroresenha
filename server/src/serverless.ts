@@ -31,7 +31,7 @@ export default async function handler(req: Request, res: Response) {
     // enquanto houver defensores com posição genérica, corrige um lote pelo Wikidata em segundo plano
     background(
       pendingDefenderPositions()
-        .then((n) => (n > 0 ? syncWikidataPositions('automatico', 30, 50_000) : null))
+        .then((n) => (n > 0 ? syncWikidataPositions('automatico', 80, 55_000) : null))
         .catch(() => null),
     );
   }

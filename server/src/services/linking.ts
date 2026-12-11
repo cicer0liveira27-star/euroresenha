@@ -3,6 +3,7 @@ import { leagueByKey } from '../config/leagues.js';
 import { Club, Match, Player } from '../models/index.js';
 import type { ProviderClub, ProviderMatch, ProviderSquadPlayer } from '../providers/types.js';
 import { isSpecificFdPosition } from '../providers/footballData.js';
+import { applyPosition } from './positions.js';
 import { nameSimilarity, normalizeName } from '../utils/names.js';
 
 type ProviderKey = 'footballData' | 'highlightly';
@@ -129,11 +130,10 @@ export async function upsertSquadPlayer(sp: ProviderSquadPlayer, clubId: Types.O
   player.leagueKey = leagueKey;
   player.active = true;
   if (player.status === 'indisponivel') player.status = 'nao_informado';
-  if (sp.position && !player.positionLocked) {
-    if (isSpecificFdPosition(sp.positionRaw)) {
-      player.position = sp.position;
-      if (!player.positionDetail) player.positionDetail = sp.positionRaw;
-    } else if (!player.position) player.position = sp.position;
+  if (sp.position) {
+    // posição geral ("Defence") só preenche quem não tem; a detalhada entra com peso de elenco
+    if (isSpecificFdPosition(sp.positionRaw)) applyPosition(player as any, sp.position, 'elenco', sp.positionRaw);
+    else applyPosition(player as any, sp.position, 'sumula');
   }
   await player.save();
   return { player, created };
@@ -173,7 +173,8 @@ export async function upsertPlayerFromLine(
     if (player.status === 'indisponivel') player.status = 'nao_informado';
   }
   // posição detalhada do perfil (ZAG/LAT) tem prioridade sobre a genérica da partida
-  if (line.position && !player.positionDetail && !player.positionLocked) player.position = line.position as any;
+  // a posição em que ele atuou NESTE jogo não muda a posição do jogador (só preenche se não tiver)
+  applyPosition(player as any, line.position, 'sumula');
   await player.save();
   return player;
 }
