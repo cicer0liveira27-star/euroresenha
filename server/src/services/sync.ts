@@ -8,7 +8,7 @@ import { scoreLine } from '../scoring/engine.js';
 import { getGameConfig } from './gameConfig.js';
 import { upsertClub, upsertMatch, upsertPlayerFromLine, upsertSquadPlayer } from './linking.js';
 import { nameSimilarity, normalizeName } from '../utils/names.js';
-import { recomputePlayerSeason, ensureInitialPrices } from './players.js';
+import { recomputePlayerSeason, ensureInitialPrices, expireInjuries } from './players.js';
 import { rebuildRodadas } from './rodadas.js';
 
 export type SyncOperation = 'calendario' | 'partidas-estatisticas' | 'estatisticas' | 'perfis' | 'posicoes' | 'posicoes-wikidata' | 'fotos' | 'completa';
@@ -448,7 +448,7 @@ export async function syncPhotos(trigger: Trigger = 'manual', max = 60, timeBudg
  * Highlightly (~25 req), estatísticas das partidas encerradas e, com o que sobrar, perfis.
  */
 export async function runDailyBudget(trigger: Trigger = 'automatico') {
-  const results: unknown[] = [];
+  const results: unknown[] = [await expireInjuries().catch(() => null)];
   const limit = env.HIGHLIGHTLY_DAILY_LIMIT;
   const safe = async (fn: () => Promise<unknown>) => {
     try {

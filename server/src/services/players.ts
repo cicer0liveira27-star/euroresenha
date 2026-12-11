@@ -80,3 +80,23 @@ export async function rescoreAll() {
   for (const id of players) await recomputePlayerSeason(id);
   return n;
 }
+
+/**
+ * Lesão vencida: o status "lesionado" guarda o retorno previsto (dd.mm.aaaa) na nota. Se a data
+ * já passou, volta a "ativo" sem gastar requisição. Lesão sem data fica até o próximo perfil.
+ */
+export async function expireInjuries(now = new Date()) {
+  const injured = await Player.find({ status: 'lesionado', statusNote: /retorno previsto/ }).select('status statusNote');
+  let cleared = 0;
+  for (const p of injured) {
+    const m = p.statusNote?.match(/retorno previsto (\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
+    if (!m) continue;
+    const until = Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1])) + 24 * 3600 * 1000;
+    if (until > now.getTime()) continue;
+    p.status = 'ativo';
+    p.statusNote = undefined;
+    await p.save();
+    cleared++;
+  }
+  return { cleared };
+}
