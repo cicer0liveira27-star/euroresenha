@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
-import { age, cr, dt, LEAGUE_NAME, money, NI, or, POS_LABEL, pts } from '../lib/format';
+import { age, cr, dt, LEAGUE_NAME, money, NI, or, POS_LABEL, pts, STATUS_LABEL } from '../lib/format';
 import { Empty, ErrorBox, Img, Loading, PosChip, Section, Stat, StatusChip } from '../components/ui';
 
 export default function Jogador() {
@@ -48,7 +48,7 @@ export default function Jogador() {
             {info.map(([k, v]) => <div key={k} className="flex justify-between gap-4 px-4 py-2"><dt className="text-mute">{k}</dt><dd className={`text-right ${v == null || v === '' ? 'text-mute italic' : ''}`}>{or(v)}</dd></div>)}
           </dl>
           <p className="mt-2 text-[11px] text-mute">Perfil atualizado em {p.profileSyncedAt ? dt(p.profileSyncedAt) : NI}.</p>
-          {user?.role === 'admin' && <><PositionAdmin player={p} onSaved={reload} /><PhotoAdmin player={p} onSaved={reload} /></>}
+          {user?.role === 'admin' && <><StatusAdmin player={p} onSaved={reload} /><PositionAdmin player={p} onSaved={reload} /><PhotoAdmin player={p} onSaved={reload} /></>}
         </Section>
         <Section title="Desempenho por partida" kicker="Histórico">
           {!history.length ? <Empty title="Sem partidas registradas nesta temporada" /> : (
@@ -133,6 +133,41 @@ function PositionAdmin({ player, onSaved }: { player: any; onSaved: () => void }
       </div>
       {msg && <p className="text-xs text-mute">{msg}</p>}
       <p className="text-[11px] text-mute">Escalações já salvas continuam válidas; a nova posição vale para as próximas trocas.</p>
+    </div>
+  );
+}
+
+/** Só para admin: marcar lesionado/suspenso/ativo. Trava contra o sync; com data de retorno volta a ativo sozinho. */
+function StatusAdmin({ player, onSaved }: { player: any; onSaved: () => void }) {
+  const [status, setStatus] = useState<string>(player.status === 'nao_informado' ? 'lesionado' : player.status ?? 'lesionado');
+  const [note, setNote] = useState('');
+  const [until, setUntil] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const save = async (st: string | null) => {
+    setMsg(null);
+    try {
+      await api(`/admin/players/${player._id}/status`, { method: 'PUT', body: { status: st, note: note || undefined, until: until || undefined } });
+      setMsg(st ? 'Status salvo e travado.' : 'Destravado: o próximo perfil da fonte decide.');
+      onSaved();
+    } catch (e) { setMsg((e as Error).message); }
+  };
+  return (
+    <div className="card mt-4 space-y-2 p-4 text-sm">
+      <p className="text-[11px] uppercase tracking-wide text-mute">Admin · Status</p>
+      <p className="text-xs text-mute">Atual: {STATUS_LABEL[player.status] ?? player.status}{player.statusLocked ? ' (definido pelo admin)' : ' (da fonte)'}{player.statusNote ? ` — ${player.statusNote}` : ''}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <select value={status} onChange={(e) => setStatus(e.target.value)} className="input" aria-label="Status">
+          {['ativo', 'lesionado', 'suspenso', 'indisponivel'].map((k) => <option key={k} value={k}>{STATUS_LABEL[k] ?? k}</option>)}
+        </select>
+        <input type="date" value={until} onChange={(e) => setUntil(e.target.value)} className="input" aria-label="Retorno previsto" title="Retorno previsto (opcional)" />
+      </div>
+      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Motivo (ex.: lesão muscular, cartão vermelho)" className="input" maxLength={200} />
+      <div className="flex gap-2">
+        <button className="btn-primary" onClick={() => save(status)}>Salvar</button>
+        {player.statusLocked && <button className="btn-ghost" onClick={() => save(null)}>Usar o da fonte</button>}
+      </div>
+      {msg && <p className="text-xs text-mute">{msg}</p>}
+      <p className="text-[11px] text-mute">Com data de retorno, o jogador volta a "ativo" sozinho no dia seguinte.</p>
     </div>
   );
 }

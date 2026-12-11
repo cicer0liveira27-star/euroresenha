@@ -14,6 +14,15 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
     key: '2026-12-10-cucurella-lateral',
     run: () => Player.updateMany({ normName: /cucurella/ }, { $set: { position: 'LAT', positionLocked: true } }),
   },
+  {
+    // Informado pelo dono do jogo em 10/12: lesionados (sem data de retorno informada)
+    key: '2026-12-10-lesionados-barca',
+    run: () =>
+      Player.updateMany(
+        { normName: { $in: ['xavi espart', 'pedro gonzalez lopez', 'lamine yamal'] } },
+        { $set: { status: 'lesionado', statusLocked: true, statusNote: 'Lesionado (informado pelo admin)' }, $unset: { statusUntil: 1 } },
+      ),
+  },
 ];
 
 let done: Promise<void> | null = null;

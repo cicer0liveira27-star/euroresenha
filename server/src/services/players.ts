@@ -86,8 +86,18 @@ export async function rescoreAll() {
  * já passou, volta a "ativo" sem gastar requisição. Lesão sem data fica até o próximo perfil.
  */
 export async function expireInjuries(now = new Date()) {
-  const injured = await Player.find({ status: 'lesionado', statusNote: /retorno previsto/ }).select('status statusNote');
   let cleared = 0;
+  // status do admin com data de fim vencida: volta a ativo e destrava
+  const manual = await Player.find({ statusLocked: true, statusUntil: { $lt: now } }).select('status statusNote statusLocked statusUntil');
+  for (const p of manual) {
+    p.status = 'ativo';
+    p.statusNote = undefined;
+    p.statusLocked = false;
+    p.statusUntil = undefined;
+    await p.save();
+    cleared++;
+  }
+  const injured = await Player.find({ status: 'lesionado', statusLocked: { $ne: true }, statusNote: /retorno previsto/ }).select('status statusNote');
   for (const p of injured) {
     const m = p.statusNote?.match(/retorno previsto (\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
     if (!m) continue;

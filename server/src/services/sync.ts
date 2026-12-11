@@ -312,7 +312,9 @@ export async function syncProfiles(trigger: Trigger = 'manual', max = 20, onlyGe
           if (prof.positionDetail) p.positionDetail = prof.positionDetail;
           if (prof.position && !p.positionLocked) p.position = prof.position;
           if (prof.marketValue) p.marketValue = prof.marketValue;
-          if (prof.activeInjury) {
+          if (p.statusLocked) {
+            // status definido pelo admin vale até ele mudar ou a data dele vencer
+          } else if (prof.activeInjury) {
             p.status = 'lesionado';
             p.statusNote = [prof.activeInjury.reason, prof.activeInjury.until ? `retorno previsto ${prof.activeInjury.until}` : ''].filter(Boolean).join(' — ');
           } else if (p.status === 'lesionado' || p.status === 'nao_informado') {

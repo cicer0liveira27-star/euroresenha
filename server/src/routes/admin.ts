@@ -189,6 +189,30 @@ r.put('/players/:id/posicao', ah(async (req, res) => {
   res.json({ ok: true, position: p.position, positionLocked: p.positionLocked });
 }));
 
+/** Status definido pelo admin (lesionado/suspenso/ativo…). Trava contra o sync; com "até", volta a ativo depois. */
+r.put('/players/:id/status', ah(async (req, res) => {
+  if (!/^[a-f0-9]{24}$/.test(req.params.id)) throw new GameError('id inválido');
+  const body = parse(z.object({
+    status: z.enum(['ativo', 'lesionado', 'suspenso', 'indisponivel', 'nao_informado']).nullable(),
+    note: z.string().trim().max(200).optional(),
+    until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  }), req.body);
+  const p = await Player.findById(req.params.id);
+  if (!p) throw new GameError('Jogador não encontrado.', 404);
+  if (body.status) {
+    p.status = body.status;
+    p.statusLocked = true;
+    p.statusUntil = body.until ? new Date(`${body.until}T23:59:59-03:00`) : undefined;
+    const until = body.until ? `retorno previsto ${body.until.split('-').reverse().join('.')}` : '';
+    p.statusNote = [body.note, until].filter(Boolean).join(' — ') || undefined;
+  } else {
+    p.statusLocked = false; // destrava: o próximo perfil da fonte decide
+    p.statusUntil = undefined;
+  }
+  await p.save();
+  res.json({ ok: true, status: p.status, statusNote: p.statusNote ?? null, statusLocked: p.statusLocked });
+}));
+
 r.post('/rodadas/rebuild', ah(async (_req, res) => res.json({ rodadas: await rebuildRodadas() })));
 r.post('/rodadas/process', ah(async (_req, res) => {
   await processRodadas();

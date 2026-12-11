@@ -77,6 +77,8 @@ const playerSchema = new Schema(
     height: String,
     marketValue: { value: Number, currency: String, recordedAt: String },
     status: { type: String, enum: PLAYER_STATUS, default: 'nao_informado', index: true },
+    statusLocked: { type: Boolean, default: false }, // status definido pelo admin: o sync não altera
+    statusUntil: Date, // fim previsto (lesão/suspensão) definido pelo admin
     statusNote: String,
     price: { type: Number, default: 5, index: true },
     priceSetAt: Date,
