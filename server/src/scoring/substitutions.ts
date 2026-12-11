@@ -14,9 +14,10 @@ export function applySubstitutions(
   posOf: (id: string) => Pos | undefined,
   played: (id: string) => boolean,
   settled: (id: string) => boolean,
-): { player: string; subFor?: string }[] {
+  luxury?: { pos: Pos; pointsOf: (id: string) => number; captain?: string | null } | null,
+): { player: string; subFor?: string; luxury?: boolean }[] {
   const used = new Set<string>();
-  return starters.map((id) => {
+  const out: { player: string; subFor?: string; luxury?: boolean }[] = starters.map((id) => {
     if (played(id) || !settled(id)) return { player: id };
     const pos = posOf(id);
     const r = pos ? bench[pos] : undefined;
@@ -26,4 +27,24 @@ export function applySubstitutions(
     }
     return { player: id };
   });
+  /*
+   * Reserva de luxo (1 posição escolhida): se o reserva dessa posição não precisou entrar e jogou,
+   * ele substitui o titular da mesma posição com a PIOR pontuação, desde que pontue mais do que ele.
+   * O capitão não é trocado (a braçadeira não passa para o reserva).
+   */
+  if (luxury) {
+    const r = bench[luxury.pos];
+    if (r && !used.has(r) && !starters.includes(r) && played(r)) {
+      let worst = -1;
+      out.forEach((e, i) => {
+        if (e.subFor || posOf(e.player) !== luxury.pos || e.player === luxury.captain) return;
+        if (!settled(e.player)) return; // jogo do titular ainda não lido: não dá para comparar
+        if (worst === -1 || luxury.pointsOf(e.player) < luxury.pointsOf(out[worst].player)) worst = i;
+      });
+      if (worst !== -1 && luxury.pointsOf(r) > luxury.pointsOf(out[worst].player)) {
+        out[worst] = { player: r, subFor: out[worst].player, luxury: true };
+      }
+    }
+  }
+  return out;
 }

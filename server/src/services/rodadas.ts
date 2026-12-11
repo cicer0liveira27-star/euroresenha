@@ -85,7 +85,7 @@ async function freeze(rodada: InstanceType<typeof Rodada>) {
     if (!check.ok) continue; // escalação inválida/incompleta não pontua
     await LineupSnapshot.updateOne(
       { team: t._id, rodada: rodada._id },
-      { $set: { rodadaNumber: rodada.number, formation: t.formation, starters: t.starters, captain: t.captain, bench: t.bench ?? {} } },
+      { $set: { rodadaNumber: rodada.number, formation: t.formation, starters: t.starters, captain: t.captain, bench: t.bench ?? {}, luxury: (t as any).luxury ?? null } },
       { upsert: true },
     );
   }
@@ -118,13 +118,14 @@ export async function scoreRodada(rodada: InstanceType<typeof Rodada>, final = t
       (id) => posOf.get(id),
       (id) => (pts.get(id)?.played ?? 0) > 0,
       (id) => clubSettled.get(clubOf.get(id) ?? '') ?? false,
+      (s as any).luxury ? { pos: (s as any).luxury as Pos, pointsOf: (id) => pts.get(id)?.points ?? 0, captain: s.captain ? String(s.captain) : null } : null,
     );
-    const players = lineup.map(({ player, subFor }) => {
+    const players = lineup.map(({ player, subFor, luxury }) => {
       const base = pts.get(player)?.points ?? 0;
       const cap = !subFor && player === String(s.captain); // reserva não herda a braçadeira
       const v = cap ? base * cfg.captainMultiplier : base;
       total += v;
-      return { player: new Types.ObjectId(player), points: Math.round(v * 10) / 10, captain: cap, ...(subFor ? { subFor: new Types.ObjectId(subFor) } : {}) };
+      return { player: new Types.ObjectId(player), points: Math.round(v * 10) / 10, captain: cap, ...(subFor ? { subFor: new Types.ObjectId(subFor) } : {}), ...(luxury ? { luxury: true } : {}) };
     });
     s.set('players', players);
     s.points = Math.round(total * 10) / 10;

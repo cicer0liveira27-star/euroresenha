@@ -8,6 +8,63 @@ export interface SlotPlayer { _id: string; name: string; photo?: string; positio
 export interface Slot { pos: string; index: number; player: SlotPlayer | null; bench?: boolean }
 
 const SHORT: Record<string, string> = { GOL: 'GOL', ZAG: 'ZAG', LAT: 'LAT', MEI: 'MEI', ATA: 'ATA' };
+const FULL: Record<string, string> = { GOL: 'Goleiro', ZAG: 'Zagueiro', LAT: 'Lateral', MEI: 'Meia', ATA: 'Atacante' };
+
+/** Vagas da formação na ordem da lista do Cartola: goleiro, laterais, zagueiros, meias, atacantes. */
+export function buildSlots(need: Record<string, number>, starters: SlotPlayer[]): Slot[] {
+  return ['GOL', 'LAT', 'ZAG', 'MEI', 'ATA'].flatMap((pos) => {
+    const ps = starters.filter((p) => p.position === pos);
+    return Array.from({ length: need[pos] ?? 0 }, (_, i) => ({ pos, index: i, player: ps[i] ?? null }));
+  });
+}
+
+/**
+ * Lista lateral (como no Cartola): uma linha por vaga titular e, abaixo, os 5 reservas.
+ * Tocar numa linha abre a escolha. No reserva dá para marcar o "Reserva de luxo" (só um).
+ */
+export function SlotList({ slots, bench, captain, luxury, disabled, onSlot, onLuxury }: {
+  slots: Slot[];
+  bench: Record<string, SlotPlayer | null | undefined>;
+  captain?: string | null;
+  luxury?: string | null;
+  disabled?: boolean;
+  onSlot: (s: Slot) => void;
+  onLuxury: (pos: string | null) => void;
+}) {
+  const row = (s: Slot, key: string) => (
+    <li key={key} className="flex items-center border-b border-white/8 last:border-b-0">
+      <button type="button" disabled={disabled && !s.player} onClick={() => onSlot(s)}
+        className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left hover:bg-white/5 focus:bg-white/5 focus:outline-none">
+        <span className="w-20 shrink-0 text-[11px] font-bold uppercase tracking-wide text-mute">{FULL[s.pos]}</span>
+        {s.player ? (
+          <>
+            {s.player.club?.crest ? <img src={s.player.club.crest} alt="" className="h-5 w-5 shrink-0 object-contain" /> : <span className="h-5 w-5" />}
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{s.player.name}{captain === s.player._id && <span className="ml-1.5 rounded bg-flood px-1 text-[10px] font-black text-pitch-950">C</span>}</span>
+            <span className="text-xs font-bold text-flood">{cr(s.player.price)}</span>
+          </>
+        ) : (
+          <span className="flex flex-1 items-center gap-1.5 text-sm text-mute"><Plus className="h-4 w-4 text-[#2fbf55]" aria-hidden />Escolher</span>
+        )}
+      </button>
+      {s.bench && (
+        <button type="button" disabled={disabled || !s.player} onClick={() => onLuxury(luxury === s.pos ? null : s.pos)}
+          title="Reserva de luxo: substitui o titular da mesma posição com a pior pontuação, se pontuar mais que ele"
+          aria-pressed={luxury === s.pos}
+          className={`mr-2 rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-wide transition disabled:opacity-30 ${luxury === s.pos ? 'bg-amber-400 text-pitch-950' : 'bg-white/5 text-mute hover:text-amber-300'}`}>
+          ★ Luxo
+        </button>
+      )}
+    </li>
+  );
+  return (
+    <div className="card overflow-hidden">
+      <ul>{slots.map((s) => row(s, `${s.pos}-${s.index}`))}</ul>
+      <div className="border-y border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] font-bold uppercase tracking-[0.2em] text-mute">Reservas</div>
+      <ul>{['GOL', 'LAT', 'ZAG', 'MEI', 'ATA'].map((pos) => row({ pos, index: 0, player: bench[pos] ?? null, bench: true }, `r-${pos}`))}</ul>
+      <p className="px-3 py-2 text-[11px] leading-snug text-mute">Reserva custa no máximo o titular mais caro da posição. Entra se o titular não jogar. ★ Luxo: troca o titular da posição com pior pontuação, se pontuar mais que ele.</p>
+    </div>
+  );
+}
 
 /**
  * Campo de escalação no estilo Cartola: mostra todas as vagas da formação.
@@ -35,9 +92,13 @@ export function LineupPitch({ need, starters, captain, kit, live, disabled, onSl
   ];
 
   return (
-    <div className="pitch-lines relative overflow-hidden rounded-2xl border border-white/10 px-2 py-4 sm:p-6">
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/15" />
-      <div className="pointer-events-none absolute bottom-0 left-1/2 h-16 w-48 -translate-x-1/2 border-2 border-b-0 border-white/15" />
+    <div className="pitch-cartola relative overflow-hidden rounded-2xl px-2 py-4 sm:p-6">
+      {/* linhas do campo */}
+      <div className="pointer-events-none absolute inset-3 rounded-md border-2 border-white/45" />
+      <div className="pointer-events-none absolute inset-x-3 top-1/2 border-t-2 border-white/45" />
+      <div className="pointer-events-none absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/45" />
+      <div className="pointer-events-none absolute left-1/2 top-3 h-14 w-44 -translate-x-1/2 border-2 border-t-0 border-white/45" />
+      <div className="pointer-events-none absolute bottom-3 left-1/2 h-14 w-44 -translate-x-1/2 border-2 border-b-0 border-white/45" />
       <div className="relative flex min-h-[460px] flex-col justify-between gap-3">
         {rows.map((row, r) => (
           <div key={r} className="flex justify-around gap-1">
@@ -70,10 +131,10 @@ export function LineupPitch({ need, starters, captain, kit, live, disabled, onSl
                   ) : (
                     <>
                       <span className="mb-1 h-[15px]" />
-                      <span className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-white/40 bg-pitch-950/40 text-white/80 transition group-hover:border-flood group-hover:text-flood group-focus-visible:border-flood">
-                        <Plus className="h-6 w-6" aria-hidden />
+                      <span className="grid h-14 w-14 place-items-center rounded-full bg-[#2fbf55] text-white shadow-[0_4px_0_#1e7d38,0_6px_14px_rgba(0,0,0,0.35)] transition group-hover:scale-105 group-hover:bg-[#3ad063] group-focus-visible:ring-4 group-focus-visible:ring-white/70">
+                        <Plus className="h-7 w-7" strokeWidth={3} aria-hidden />
                       </span>
-                      <div className="mt-1.5 rounded bg-pitch-950/70 px-1.5 text-[11px] font-bold tracking-wide text-white/80">{SHORT[s.pos]}</div>
+                      <div className="mt-1.5 rounded bg-black/35 px-1.5 text-[11px] font-bold tracking-wide text-white">{SHORT[s.pos]}</div>
                     </>
                   )}
                 </button>

@@ -15,35 +15,37 @@ export interface ScoringRule {
   byPosition?: Partial<Record<Position, number>>;
   per?: number;
   threshold?: Partial<Record<Position, number>>; // para regras "a partir de N"
+  minMinutes?: number; // minutos mínimos em campo (jogo sem sofrer gol)
   enabled: boolean;
   note?: string;
 }
 
+/**
+ * Tabela no padrão Cartola (definida pelo dono do jogo em 11/12/2026). Scouts que a fonte
+ * (Highlightly) não informa ficam na tabela com nota e pontuam 0 até haver dado.
+ */
 export const DEFAULT_SCORING: ScoringRule[] = [
-  { key: 'appearance', label: 'Participação (entrou em campo)', points: 1, enabled: true },
-  { key: 'minutes60', label: 'Jogou 60 minutos ou mais (adicional)', points: 1, enabled: true },
-  { key: 'goal', label: 'Gol', points: 4, byPosition: { GOL: 6, ZAG: 6, LAT: 6, MEI: 5, ATA: 4 }, enabled: true },
-  { key: 'assist', label: 'Assistência', points: 3, enabled: true },
-  { key: 'shotOnTarget', label: 'Finalização no alvo', points: 0, enabled: true, note: 'Sem equivalente no FPL: defina o valor.' },
-  { key: 'shot', label: 'Finalização (total)', points: 0, enabled: true, note: 'Sem equivalente no FPL: defina o valor.' },
-  {
-    key: 'defensiveActions',
-    label: 'Desarmes + interceptações (bônus ao atingir o mínimo)',
-    points: 2,
-    threshold: { ZAG: 10, LAT: 10, MEI: 12, ATA: 12 },
-    enabled: true,
-    note: 'FPL usa CBIT/CBIRT; a fonte só entrega desarmes e interceptações.',
-  },
-  { key: 'tackle', label: 'Desarme (por unidade)', points: 0, enabled: true, note: 'Sem equivalente no FPL: defina o valor.' },
-  { key: 'interception', label: 'Interceptação (por unidade)', points: 0, enabled: true, note: 'Sem equivalente no FPL: defina o valor.' },
-  { key: 'saves', label: 'Defesas do goleiro (a cada 3)', points: 1, per: 3, byPosition: { GOL: 1 }, enabled: true },
-  { key: 'cleanSheet', label: 'Jogo sem sofrer gol (60+ min)', points: 0, byPosition: { GOL: 4, ZAG: 4, LAT: 4, MEI: 1 }, enabled: true },
-  { key: 'goalsConceded', label: 'Gols sofridos (a cada 2)', points: 0, per: 2, byPosition: { GOL: -1, ZAG: -1, LAT: -1 }, enabled: true },
-  { key: 'penaltySaved', label: 'Pênalti defendido', points: 5, enabled: true, note: 'Indisponível na Highlightly: fica sem pontuar até haver fonte.' },
-  { key: 'penaltyMissed', label: 'Pênalti perdido', points: -2, enabled: true },
-  { key: 'yellow', label: 'Cartão amarelo', points: -1, enabled: true },
-  { key: 'red', label: 'Cartão vermelho', points: -3, enabled: true },
-  { key: 'ownGoal', label: 'Gol contra', points: -2, enabled: true },
+  // positivos
+  { key: 'goal', label: 'Gol (G)', points: 8, enabled: true },
+  { key: 'penaltySaved', label: 'Defesa de pênalti (DP)', points: 0, byPosition: { GOL: 7 }, enabled: true, note: 'A fonte não informa pênaltis defendidos: fica 0 até haver dado.' },
+  { key: 'assist', label: 'Assistência (A)', points: 5, enabled: true },
+  { key: 'cleanSheet', label: 'Jogo sem sofrer gols (SG)', points: 0, byPosition: { GOL: 5, ZAG: 5, LAT: 5 }, minMinutes: 1, enabled: true, note: 'Time sem levar gol no jogo, com o jogador em campo.' },
+  { key: 'shotPost', label: 'Finalização na trave (FT)', points: 3, enabled: true, note: 'A fonte não informa bola na trave: fica 0 até haver dado.' },
+  { key: 'tackle', label: 'Desarme (DS)', points: 1.5, enabled: true },
+  { key: 'saves', label: 'Defesa (DE)', points: 0, per: 1, byPosition: { GOL: 1.3 }, enabled: true },
+  { key: 'shotSaved', label: 'Finalização defendida (FD)', points: 1.2, enabled: true, note: 'Finalizações no alvo que não viraram gol.' },
+  { key: 'penaltyWon', label: 'Pênalti sofrido (PS)', points: 1, enabled: true, note: 'A fonte não informa pênalti sofrido: fica 0 até haver dado.' },
+  { key: 'shotOff', label: 'Finalização para fora (FF)', points: 0.8, enabled: true },
+  { key: 'foulSuffered', label: 'Falta sofrida (FS)', points: 0.5, enabled: true },
+  // negativos
+  { key: 'penaltyMissed', label: 'Pênalti perdido (PP)', points: -3.2, enabled: true, note: 'A fonte não diferencia fora (-3,2), defesa do goleiro (-2,8) ou trave (-1,0): usa -3,2.' },
+  { key: 'ownGoal', label: 'Gol contra (GC)', points: -3, enabled: true },
+  { key: 'red', label: 'Cartão vermelho (CV)', points: -3, enabled: true },
+  { key: 'yellow', label: 'Cartão amarelo (CA)', points: -1, enabled: true },
+  { key: 'goalsConceded', label: 'Gol sofrido (GS)', points: 0, per: 1, byPosition: { GOL: -1, ZAG: -1, LAT: -1 }, enabled: true },
+  { key: 'penaltyCommitted', label: 'Pênalti cometido (PC)', points: -1, enabled: true, note: 'A fonte não informa pênalti cometido: fica 0 até haver dado.' },
+  { key: 'foulCommitted', label: 'Falta cometida (FC)', points: -0.3, enabled: true },
+  { key: 'offside', label: 'Impedimento (I)', points: -0.1, enabled: true },
 ];
 
 export const DEFAULT_GAME_CONFIG = {

@@ -8,6 +8,10 @@ export interface StatLine {
   assists: number;
   shotsTotal?: number | null;
   shotsOnTarget?: number | null;
+  shotsOffTarget?: number | null;
+  foulsCommitted?: number | null;
+  foulsSuffered?: number | null;
+  offsides?: number | null;
   tackles?: number | null;
   interceptions?: number | null;
   saves?: number | null;
@@ -58,7 +62,14 @@ export function scoreLine(s: StatLine, rules: ScoringRule[]): { points: number; 
         break;
       }
       case 'saves': if (s.saves != null) { const q = Math.floor(s.saves / per); add(r, s.saves, q * v); } break;
-      case 'cleanSheet': if (s.cleanSheet && s.minutes >= 60) add(r, 1, v); break;
+      case 'cleanSheet': if (s.cleanSheet && s.minutes >= (r.minMinutes ?? 60)) add(r, 1, v); break;
+      case 'shotSaved': if (s.shotsOnTarget != null) { const q = Math.max(0, s.shotsOnTarget - s.goals); add(r, q, q * v); } break;
+      case 'shotOff': if (s.shotsOffTarget != null) add(r, s.shotsOffTarget, s.shotsOffTarget * v); break;
+      case 'foulSuffered': if (s.foulsSuffered != null) add(r, s.foulsSuffered, s.foulsSuffered * v); break;
+      case 'foulCommitted': if (s.foulsCommitted != null) add(r, s.foulsCommitted, s.foulsCommitted * v); break;
+      case 'offside': if (s.offsides != null) add(r, s.offsides, s.offsides * v); break;
+      // sem dado na fonte (ficam na tabela para quando houver): bola na trave, pênalti sofrido, pênalti cometido
+      case 'shotPost': case 'penaltyWon': case 'penaltyCommitted': break;
       case 'goalsConceded': if (s.goalsConceded != null) { const q = Math.floor(s.goalsConceded / per); add(r, s.goalsConceded, q * v); } break;
       case 'penaltySaved': if (s.penaltiesSaved != null) add(r, s.penaltiesSaved, s.penaltiesSaved * v); break;
       case 'penaltyMissed': if (s.penaltiesMissed != null) add(r, s.penaltiesMissed, s.penaltiesMissed * v); break;

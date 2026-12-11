@@ -4,7 +4,7 @@ import { api } from '../lib/api';
 import { useApi, useToast } from '../lib/hooks';
 import { cr, dt, NI, POS_LABEL, pts } from '../lib/format';
 import { Crest, Empty, Img, Loading, PosChip, Section, Stat, StatusChip, Toast } from '../components/ui';
-import { BenchRow, LineupPitch, type Slot } from '../components/LineupPitch';
+import { buildSlots, LineupPitch, SlotList, type Slot } from '../components/LineupPitch';
 import { benchFromTeam, type Bench } from '../lib/lineup';
 import { SlotPicker } from '../components/SlotPicker';
 import { Kit } from '../components/Kit';
@@ -61,6 +61,7 @@ export default function MeuTime() {
   const [starters, setStarters] = useState<string[]>([]);
   const [captain, setCaptain] = useState<string | null>(null);
   const [bench, setBench] = useState<Bench>({});
+  const [luxury, setLuxury] = useState<string | null>(null);
   const [validation, setValidation] = useState<{ ok: boolean; errors: string[] } | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
   const [saving, setSaving] = useState(false);
@@ -71,6 +72,7 @@ export default function MeuTime() {
     setStarters((data.team.starters ?? []).map(String));
     setCaptain(data.team.captain ? String(data.team.captain) : null);
     setBench(benchFromTeam(data.team));
+    setLuxury(data.team.luxury ?? null);
     setValidation(data.validation);
   }, [data]);
 
@@ -85,13 +87,16 @@ export default function MeuTime() {
   const { team, marketOpen } = data;
 
   /** Salva na hora (o servidor aceita rascunho incompleto; só pontua se ficar válida). */
-  const persist = async (f: string, s: string[], c: string | null, b: Bench = bench, quiet = true) => {
+  const persist = async (f: string, s: string[], c: string | null, b: Bench = bench, quiet = true, lux: string | null = luxury) => {
     const cleanBench = Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v && !s.includes(v) ? v : null]));
-    setFormation(f); setStarters(s); setCaptain(c); setBench(cleanBench);
+    const l = lux && cleanBench[lux] ? lux : null;
+    setFormation(f); setStarters(s); setCaptain(c); setBench(cleanBench); setLuxury(l);
     setSaving(true);
     try {
-      const r = await api('/team/lineup', { method: 'PUT', body: { formation: f, starters: s, captain: c, bench: cleanBench } });
+      const r = await api('/team/lineup', { method: 'PUT', body: { formation: f, starters: s, captain: c, bench: cleanBench, luxury: l } });
       setValidation(r.validation);
+      // o servidor descarta reserva acima do teto de preço: sincroniza com o que ficou salvo
+      if (r.team) { setBench(benchFromTeam(r.team)); setLuxury(r.team.luxury ?? null); }
       if (!quiet) r.validation.ok ? toast.ok('Escalação salva e válida!') : toast.err('Salva como rascunho — complete as vagas para pontuar.');
     } catch (e) { toast.err((e as Error).message); } finally { setSaving(false); }
   };
@@ -154,6 +159,8 @@ export default function MeuTime() {
   const free = squad.filter((p) => !starters.includes(p._id) && !benchIds.has(p._id)); // fora do time e do banco
   const owned = new Set<string>(squad.map((p) => p._id));
   const totalSlots = Object.values(need).reduce((a, b) => a + b, 0);
+  const starterPlayers = starters.map((id) => byId.get(id)).filter(Boolean);
+  const maxStarterPrice = (pos: string) => Math.max(0, ...starterPlayers.filter((p: any) => p.position === pos).map((p: any) => p.price ?? 0));
   const benchPlayers = Object.fromEntries(ORDER.map((k) => [k, bench[k] ? byId.get(bench[k]!) ?? null : null]));
   const maxPlayers = meta?.rules?.squad?.maxPlayers ?? 16;
 
@@ -173,16 +180,20 @@ export default function MeuTime() {
         <Stat label="Elenco" value={`${squad.length}/${maxPlayers}`} />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1.1fr_1fr]">
-        <Section title="Escalação" kicker={`${starters.length}/${totalSlots || 11} titulares · ${benchIds.size}/5 reservas${saving ? ' · salvando…' : ''}`} action={
+      <div className="grid gap-6">
+        <Section title="Sua escalação" kicker={`${starters.length}/${totalSlots || 11} titulares · ${benchIds.size}/5 reservas${saving ? ' · salvando…' : ''}`} action={
           <div className="flex gap-2">
-            <select className="input w-28" aria-label="Formação" value={formation} disabled={!marketOpen} onChange={(e) => changeFormation(e.target.value)}>{Object.keys(formations).map((f) => <option key={f}>{f}</option>)}</select>
+            <span className="hidden self-center text-[11px] font-bold uppercase tracking-wide text-mute sm:inline">Sua formação</span>
+            <select className="input w-28" aria-label="Sua formação" value={formation} disabled={!marketOpen} onChange={(e) => changeFormation(e.target.value)}>{Object.keys(formations).map((f) => <option key={f}>{f}</option>)}</select>
             <button className="btn-ghost" disabled={!marketOpen || !squad.length} onClick={autoFill}>Auto</button>
           </div>}>
-          <p className="mb-3 text-xs text-mute">{marketOpen ? 'Toque numa vaga do campo ou do banco para escolher o jogador — do seu elenco ou direto do mercado. Tudo é salvo na hora.' : 'Mercado fechado: rodada em andamento.'}</p>
-          <LineupPitch kit={team.kit} need={need} starters={starters.map((id) => byId.get(id)).filter(Boolean)} captain={captain}
-            live={!marketOpen ? data.live : undefined} disabled={!marketOpen} onSlot={setSlot} />
-          <BenchRow bench={benchPlayers} kit={team.kit} disabled={!marketOpen} live={!marketOpen ? data.live : undefined} onSlot={setSlot} />
+          <p className="mb-3 text-xs text-mute">{marketOpen ? 'Toque numa vaga do campo ou da lista para escolher o jogador — do seu elenco ou direto do mercado. Tudo é salvo na hora.' : 'Mercado fechado: rodada em andamento.'}</p>
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <LineupPitch kit={team.kit} need={need} starters={starterPlayers} captain={captain}
+              live={!marketOpen ? data.live : undefined} disabled={!marketOpen} onSlot={setSlot} />
+            <SlotList slots={buildSlots(need, starterPlayers)} bench={benchPlayers} captain={captain} luxury={luxury}
+              disabled={!marketOpen} onSlot={setSlot} onLuxury={(l) => persist(formation, starters, captain, bench, true, l)} />
+          </div>
           <div className="mt-3 flex flex-wrap gap-2 text-xs">
             {ORDER.map((pos) => <Link key={pos} to={`/mercado?pos=${pos}`} title={`Ver ${pos} no mercado`} className={`chip ${countPos(pos) === (need[pos] ?? 0) ? 'bg-flood/15 text-flood' : 'bg-white/5 text-mute'}`}>{pos} {countPos(pos)}/{need[pos] ?? 0}{bench[pos] ? ' +R' : ''}</Link>)}
             <span className="chip bg-white/5 text-mute">Capitão ×{meta?.rules?.captainMultiplier ?? 2}: {captain ? byId.get(captain)?.name : NI}</span>
@@ -211,6 +222,7 @@ export default function MeuTime() {
       </div>
       {slot && (
         <SlotPicker slot={slot} marketOpen={marketOpen} budget={team.budget} captain={captain} owned={owned}
+          maxPrice={slot.bench ? maxStarterPrice(slot.pos) : undefined}
           bench={free.filter((p) => p.position === slot.pos).concat(slot.bench ? [] : squad.filter((p) => p.position === slot.pos && benchIds.has(p._id)))}
           onClose={() => setSlot(null)}
           onPlace={(p) => place(slot, p._id)}

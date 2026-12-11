@@ -122,11 +122,15 @@ export async function sanitizeBench(squad: unknown[], starters: unknown[], bench
   const squadIds = new Set(squad.map(String));
   const starterIds = new Set(starters.map(String));
   const ids = Object.values(bench).filter((v): v is string => !!v && Types.ObjectId.isValid(v));
-  const players = await Player.find({ _id: { $in: ids } }).select('position').lean();
+  const players = await Player.find({ _id: { $in: [...ids, ...[...starterIds].filter((i) => Types.ObjectId.isValid(i))] } }).select('position price').lean();
   const posOf = new Map(players.map((p) => [String(p._id), p.position]));
+  const priceOf = new Map(players.map((p) => [String(p._id), p.price ?? 0]));
+  // reserva custa no máximo o titular mais caro da mesma posição
+  const maxStarter = (pos: Position) => Math.max(0, ...[...starterIds].filter((i) => posOf.get(i) === pos).map((i) => priceOf.get(i) ?? 0));
   const used = new Set<string>();
   for (const [k, v] of Object.entries(bench) as [Position, string | null | undefined][]) {
     if (!v || used.has(v) || !squadIds.has(v) || starterIds.has(v) || posOf.get(v) !== k) continue;
+    if ((priceOf.get(v) ?? 0) > maxStarter(k)) continue;
     out[k] = new Types.ObjectId(v);
     used.add(v);
   }

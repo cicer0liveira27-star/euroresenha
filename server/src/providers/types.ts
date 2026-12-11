@@ -30,6 +30,10 @@ export interface ProviderPlayerLine {
   assists: number;
   shotsTotal: number | null;
   shotsOnTarget: number | null;
+  shotsOffTarget?: number | null;
+  foulsCommitted?: number | null;
+  foulsSuffered?: number | null;
+  offsides?: number | null;
   tackles: number | null;
   interceptions: number | null;
   saves: number | null;

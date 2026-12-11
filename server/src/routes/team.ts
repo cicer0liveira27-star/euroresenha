@@ -99,6 +99,7 @@ r.put('/lineup', ah(async (req, res) => {
       formation: z.string(),
       starters: z.array(z.string().regex(/^[a-f0-9]{24}$/)).max(11),
       captain: z.string().regex(/^[a-f0-9]{24}$/).nullable().optional(),
+      luxury: z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']).nullable().optional(),
       bench: z.partialRecord(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.string().regex(/^[a-f0-9]{24}$/).nullable()).optional(),
     }),
     req.body,
@@ -111,6 +112,8 @@ r.put('/lineup', ah(async (req, res) => {
   team.set('captain', body.captain ?? undefined);
   if (body.bench !== undefined) team.set('bench', await sanitizeBench(team.squad, body.starters, body.bench as any));
   else team.set('bench', await sanitizeBench(team.squad, body.starters, Object.fromEntries(Object.entries((team.toObject() as any).bench ?? {}).map(([k, v]) => [k, v ? String(v) : null]))));
+  if (body.luxury !== undefined) team.set('luxury', body.luxury);
+  if ((team as any).luxury && !(team as any).bench?.[(team as any).luxury]) team.set('luxury', null); // luxo só com reserva na posição
   const validation = await validateLineup(team, cfg);
   team.lineupValid = validation.ok;
   await team.save(); // salva rascunho mesmo incompleto; só pontua se foi salva válida

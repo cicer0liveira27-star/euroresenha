@@ -35,13 +35,14 @@ function Row({ p, right, onClick }: { p: P; right: React.ReactNode; onClick?: ()
  * Folha que abre ao tocar numa vaga do campo: opções do titular atual, reservas do elenco
  * na mesma posição e o mercado dessa posição (contratar já escala).
  */
-export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, onClose, onPlace, onRemove, onCaptain, onBuy }: {
+export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, maxPrice, onClose, onPlace, onRemove, onCaptain, onBuy }: {
   slot: Slot;
   bench: P[];
   owned: Set<string>;
   budget: number;
   captain: string | null;
   marketOpen: boolean;
+  maxPrice?: number; // reserva: teto = titular mais caro da posição
   onClose: () => void;
   onPlace: (p: P) => void;
   onRemove: () => void;
@@ -58,7 +59,7 @@ export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, on
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
-  const { data, loading } = useApi(marketOpen ? '/players' : null, { position: slot.pos, q: term || undefined, sort, limit: 30 });
+  const { data, loading } = useApi(marketOpen ? '/players' : null, { position: slot.pos, q: term || undefined, sort, limit: 30, maxPrice: maxPrice != null ? maxPrice : undefined });
   const market: P[] = (data?.items ?? []).filter((p: P) => !owned.has(p._id));
   const cur = slot.player as P | null;
 
@@ -97,6 +98,11 @@ export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, on
             </div>
           )}
 
+          {slot.bench && marketOpen && (
+            <p className="border-b border-white/8 px-4 py-2 text-xs text-mute">
+              {maxPrice ? <>Reserva pode custar até <b className="text-flood">{cr(maxPrice)}</b> (o titular mais caro da posição).</> : 'Escale um titular nesta posição antes de escolher o reserva.'}
+            </p>
+          )}
           {!marketOpen ? (
             <p className="p-4 text-sm text-mute">Mercado fechado: a escalação volta a abrir quando a rodada terminar.</p>
           ) : (
@@ -105,7 +111,10 @@ export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, on
                 <div className="border-b border-white/8 py-2">
                   <div className="px-4 pb-1 text-[11px] uppercase tracking-wide text-mute">No seu elenco</div>
                   <div className="divide-y divide-white/6">
-                    {bench.map((p) => <Row key={p._id} p={p} onClick={() => onPlace(p)} right={<button className="btn-primary px-3 py-1.5 text-xs" onClick={() => onPlace(p)}>{slot.bench ? 'No banco' : 'Escalar'}</button>} />)}
+                    {bench.map((p) => {
+                      const over = maxPrice != null && (p.price ?? 0) > maxPrice;
+                      return <Row key={p._id} p={p} onClick={over ? undefined : () => onPlace(p)} right={<button className="btn-primary px-3 py-1.5 text-xs" disabled={over} title={over ? 'Acima do teto do reserva' : undefined} onClick={() => onPlace(p)}>{over ? 'Acima' : slot.bench ? 'No banco' : 'Escalar'}</button>} />;
+                    })}
                   </div>
                 </div>
               )}
@@ -122,10 +131,10 @@ export function SlotPicker({ slot, bench, owned, budget, captain, marketOpen, on
                 {loading && !data ? <p className="p-4 text-sm text-mute">Carregando…</p> : !market.length ? <p className="p-4 text-sm text-mute">Nenhum jogador encontrado.</p> : (
                   <div className="divide-y divide-white/6">
                     {market.map((p) => {
-                      const cant = (p.price ?? 0) > budget;
+                      const cant = (p.price ?? 0) > budget || (maxPrice != null && (p.price ?? 0) > maxPrice);
                       return (
                         <Row key={p._id} p={p} right={
-                          <button className="btn-primary px-3 py-1.5 text-xs" disabled={busy !== null || cant || p.status === 'indisponivel'} title={cant ? 'Saldo insuficiente' : undefined} onClick={() => buy(p)}>
+                          <button className="btn-primary px-3 py-1.5 text-xs" disabled={busy !== null || cant || p.status === 'indisponivel'} title={cant ? (maxPrice != null && (p.price ?? 0) > maxPrice ? 'Acima do teto do reserva' : 'Saldo insuficiente') : undefined} onClick={() => buy(p)}>
                             {busy === p._id ? '…' : 'Contratar'}
                           </button>
                         } />

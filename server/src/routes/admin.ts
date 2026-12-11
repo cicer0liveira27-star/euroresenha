@@ -101,6 +101,7 @@ const ruleSchema = z.object({
   byPosition: z.partialRecord(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().min(-50).max(50)).optional(),
   per: z.number().int().min(1).max(20).optional(),
   threshold: z.partialRecord(z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']), z.number().int().min(1).max(100)).optional(),
+  minMinutes: z.number().int().min(0).max(120).optional(),
   enabled: z.boolean(),
   note: z.string().optional(),
 });

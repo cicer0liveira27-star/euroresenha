@@ -209,8 +209,12 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
               const player = await upsertPlayerFromLine(line, club._id, match.leagueKey, match.kickoff!);
               touchedPlayers.add(String(player._id));
               const position = (player.position ?? line.position ?? 'MEI') as any;
+              // gols sofridos: a fonte às vezes só informa para o goleiro; quem jogou o jogo todo
+              // (titular, 85+ min) recebe os gols sofridos pelo time
+              const gc = line.goalsConceded != null && line.goalsConceded > 0 ? line.goalsConceded : line.started && line.minutes >= 85 && conceded != null ? conceded : line.goalsConceded;
               const stat = {
                 ...line,
+                goalsConceded: gc,
                 position,
                 ownGoals: ownGoals.get(line.externalId) ?? 0,
                 cleanSheet: conceded === 0,
@@ -230,10 +234,14 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
                     assists: line.assists,
                     shotsTotal: line.shotsTotal,
                     shotsOnTarget: line.shotsOnTarget,
+                    shotsOffTarget: line.shotsOffTarget,
+                    foulsCommitted: line.foulsCommitted,
+                    foulsSuffered: line.foulsSuffered,
+                    offsides: line.offsides,
                     tackles: line.tackles,
                     interceptions: line.interceptions,
                     saves: line.saves,
-                    goalsConceded: line.goalsConceded,
+                    goalsConceded: gc,
                     yellow: line.yellow,
                     red: line.red,
                     secondYellow: line.secondYellow,

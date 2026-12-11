@@ -1,5 +1,8 @@
 import { GameConfig, Migration, Player } from '../models/index.js';
 import { setRodadaLock } from './rodadas.js';
+import { DEFAULT_SCORING } from '../scoring/defaults.js';
+import { rescoreAll } from './players.js';
+import { background } from '../utils/background.js';
 
 /** Cada ajuste roda uma única vez por banco; o resultado fica registrado na coleção migrations. */
 const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
@@ -22,6 +25,16 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
       const a = await GameConfig.updateOne({ singleton: 'main', 'squad.maxPlayers': 15 }, { $set: { 'squad.maxPlayers': 16 } });
       const b = await GameConfig.updateOne({ singleton: 'main', 'squad.limits.MEI': 5 }, { $set: { 'squad.limits.MEI': 6 } });
       return { maxPlayers: a.modifiedCount, mei: b.modifiedCount };
+    },
+  },
+  {
+    // Tabela de pontuação no padrão Cartola, pedida pelo dono do jogo em 11/12. Recalcula as
+    // estatísticas já salvas em segundo plano (rodadas já pontuadas ficam como estão).
+    key: '2026-12-11-pontuacao-cartola',
+    run: async () => {
+      await GameConfig.updateOne({ singleton: 'main' }, { $set: { scoring: DEFAULT_SCORING } });
+      background(rescoreAll().catch((e) => console.error('[rescore]', e)));
+      return { rules: DEFAULT_SCORING.length };
     },
   },
   {

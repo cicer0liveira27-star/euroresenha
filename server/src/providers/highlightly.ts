@@ -39,6 +39,7 @@ interface HlBoxPlayer {
   position?: string;
   minutesPlayed?: number;
   isSubstitute?: boolean;
+  offsides?: number | string | null; // no nível do jogador, fora de `statistics`
   statistics?: HlStats[] | HlStats;
 }
 
@@ -117,6 +118,10 @@ export function mapBoxPlayer(p: HlBoxPlayer): ProviderPlayerLine {
     assists: n('assists') ?? 0,
     shotsTotal: n('shotsTotal'),
     shotsOnTarget: n('shotsOnTarget'),
+    shotsOffTarget: n('shotsOffTarget'),
+    foulsCommitted: n('fouledOthers'),
+    foulsSuffered: n('fouledByOthers'),
+    offsides: num(p.offsides),
     tackles: n('tacklesTotal'),
     interceptions: n('interceptionsTotal'),
     saves: n('goalsSaved'),
