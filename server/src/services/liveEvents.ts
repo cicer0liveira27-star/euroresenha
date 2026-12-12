@@ -30,7 +30,9 @@ export async function refreshApiFootballLive(rodada: { start?: Date | null; end?
   const win = { $gte: new Date(Math.max(rodada.start.getTime(), now - 150 * 60000)), $lte: new Date(Math.min(rodada.end.getTime(), now + 60000)) };
   // só quando há jogo da rodada que pode estar rolando (começou há menos de 2h30)
   const rolling = await Match.countDocuments({ kickoff: win, statsStatus: 'pendente' });
-  if (!rolling) return null;
+  // jogos que já acabaram e ainda não tiveram a leitura final de jogadores: 2 requisições cada
+  const finishedToRead = await Match.countDocuments({ kickoff: { $gte: rodada.start, $lte: new Date(now) }, status: 'encerrado', statsStatus: 'pendente', 'externalIds.apiFootball': { $exists: true }, afFinalReadAt: { $exists: false } });
+  if (!rolling && !finishedToRead) return null;
   const dayEnd = new Date(now); dayEnd.setUTCHours(23, 59, 59, 999);
   const lastToday = await Match.findOne({ kickoff: { $gte: new Date(now - 150 * 60000), $lte: dayEnd } }).sort({ kickoff: -1 }).select('kickoff').lean();
   const minutesLeft = lastToday?.kickoff ? Math.max(0, (new Date(lastToday.kickoff).getTime() + 125 * 60000 - now) / 60000) : 0;
@@ -38,12 +40,14 @@ export async function refreshApiFootballLive(rodada: { start?: Date | null; end?
   if (quotaLeft <= 0) return null;
   // Cota do dia: 1 leitura "ao vivo" por ciclo (placar, lances, SG/GS); o que sobrar vai para a
   // estatística de jogadores. O fechamento de cada jogo fica com a Highlightly (cota própria).
-  const reserve = 0;
-  const every = Math.min(15, Math.max(4, minutesLeft / Math.max(1, quotaLeft - reserve - 2)));
+  const reserve = finishedToRead * 2 + 4;
+  // ~40% da cota que sobra vai para placar/lances; o resto, para desarmes, faltas etc. dos jogos rolando
+  const every = Math.min(15, Math.max(4, minutesLeft / Math.max(1, (quotaLeft - reserve) * 0.4)));
   const last = await SyncLog.findOne({ operation: 'lances-ao-vivo' }).sort({ createdAt: -1 }).lean();
   if (last && now - new Date((last as any).createdAt).getTime() < every * 60000) return null;
   const ticksLeft = Math.max(1, Math.ceil(minutesLeft / every));
-  let playerReads = Math.max(0, Math.floor((quotaLeft - reserve - ticksLeft) / ticksLeft));
+  const spare = quotaLeft - reserve - ticksLeft;
+  let playerReads = spare > 0 ? Math.ceil(spare / ticksLeft) : 0;
   const log = await SyncLog.create({ provider: 'api-football', operation: 'lances-ao-vivo', trigger: 'automatico' });
   const summary: Record<string, number> = {};
   const errors: { at: Date; message: string; context?: string }[] = [];
@@ -69,6 +73,24 @@ export async function refreshApiFootballLive(rodada: { start?: Date | null; end?
         await applyFixture(f, m, cfg, inc, false);
       } catch (e) {
         errors.push({ at: new Date(), message: e instanceof Error ? e.message : String(e), context: `${f.teams.home.name} x ${f.teams.away.name}` });
+      }
+    }
+    // Jogos encerrados (já fora do "ao vivo"): uma leitura final com todos os scouts de cada jogador.
+    // A Highlightly ainda pode substituir depois, com a estatística dela.
+    const finished = await Match.find({ kickoff: { $gte: rodada.start!, $lte: new Date(now) }, status: 'encerrado', statsStatus: 'pendente', 'externalIds.apiFootball': { $exists: true, $nin: [...liveMatches.keys()] }, afFinalReadAt: { $exists: false } }).populate('home away', 'name shortName tla').limit(6);
+    for (const m of finished) {
+      if (Number(process.env.APIFOOTBALL_DAILY_LIMIT || 100) - (await usageToday('api-football')) < 3) break;
+      try {
+        const id = (m as any).externalIds.apiFootball as number;
+        const f = await af.fixtureById(id);
+        if (!f) continue;
+        if (!DONE.has(f.fixture.status.short)) { await applyFixture(f, m, cfg, inc, false); continue; }
+        f.players = await af.fixturePlayers(id);
+        await applyFixture(f, m, cfg, inc, false);
+        await Match.updateOne({ _id: m._id }, { $set: { afFinalReadAt: new Date(), afPlayersReadAt: new Date() } });
+        inc('jogosEncerradosLidos');
+      } catch (e) {
+        errors.push({ at: new Date(), message: e instanceof Error ? e.message : String(e), context: `final ${m._id}` });
       }
     }
     await SyncLog.updateOne({ _id: log._id }, { $set: { status: errors.length ? 'parcial' : 'ok', summary, errors, requests: af.requests, finishedAt: new Date() } });

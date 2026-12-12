@@ -121,7 +121,8 @@ const matchSchema = new Schema(
     statsSource: String, // quem fechou a estatística: api-football ou highlightly
     liveReads: { type: Number, default: 0 }, // leituras parciais do box-score com o jogo rolando
     liveReadAt: Date,
-    afPlayersReadAt: Date, // última leitura da estatística de jogadores na API-Football
+    afPlayersReadAt: Date,
+    afFinalReadAt: Date, // leitura final (jogadores) depois do apito na API-Football // última leitura da estatística de jogadores na API-Football
   },
   { timestamps: true },
 );
