@@ -121,6 +121,7 @@ const matchSchema = new Schema(
     statsSource: String, // quem fechou a estatística: api-football ou highlightly
     liveReads: { type: Number, default: 0 }, // leituras parciais do box-score com o jogo rolando
     liveReadAt: Date,
+    afPlayersReadAt: Date, // última leitura da estatística de jogadores na API-Football
   },
   { timestamps: true },
 );
@@ -158,6 +159,8 @@ const pmsSchema = new Schema(
     penaltiesCommitted: Number,
     ownGoals: Number,
     cleanSheet: Boolean,
+    onFrom: Number, // minuto em que entrou (ao vivo, para SG/GS)
+    onTo: Number, // minuto em que saiu (999 = em campo)
     provisional: Boolean, // só lances ao vivo (API-Football) até a estatística completa chegar
     rating: Number,
     points: { type: Number, default: 0 },

@@ -69,7 +69,19 @@ export class ApiFootball {
     return r.response ?? [];
   }
 
-  /** Jogos por id (até 20), com os lances — usado quando o "ao vivo" não traz os eventos. */
+  /** Estatística de cada jogador de UM jogo (1 requisição; o plano grátis aceita). */
+  async fixturePlayers(id: number): Promise<NonNullable<AfFixture['players']>> {
+    const r = await this.get<{ response?: NonNullable<AfFixture['players']> }>(`/fixtures/players?fixture=${id}`);
+    return r.response ?? [];
+  }
+
+  /** Um jogo por id, com lances e placar (1 requisição). */
+  async fixtureById(id: number): Promise<AfFixture | null> {
+    const r = await this.get<{ response?: AfFixture[] }>(`/fixtures?id=${id}`);
+    return r.response?.[0] ?? null;
+  }
+
+  /** Jogos por id (até 20) — o plano grátis NÃO aceita este parâmetro. */
   async fixturesByIds(ids: number[]): Promise<AfFixture[]> {
     if (!ids.length) return [];
     const r = await this.get<{ response?: AfFixture[] }>(`/fixtures?ids=${ids.slice(0, 20).join('-')}`);
@@ -141,6 +153,8 @@ export function playerLines(f: AfFixture) {
           interceptions: n(st.tackles?.interceptions),
           saves: n(st.goals?.saves),
           goalsConceded: ga,
+          onFrom: from,
+          onTo: to,
           cleanSheet: ga === 0,
           yellow: Math.max(n(st.cards?.yellow), t?.yellow ?? 0),
           red: Math.max(n(st.cards?.red), t?.red ?? 0),
