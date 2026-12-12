@@ -7,6 +7,7 @@ import { buy, GameError, sanitizeBench, sell, validateLineup } from '../services
 import { getGameConfig } from '../services/gameConfig.js';
 import { DEFAULT_KIT, KIT_COLLARS, KIT_PATTERNS, KIT_SPONSORS } from '../config/kit.js';
 import { currentRodada, isMarketOpen, nextOpenRodada, pointsByPlayer } from '../services/rodadas.js';
+import { rodadaView, visibleRodada } from '../services/teamView.js';
 
 const r = Router();
 r.use(requireAuth);
@@ -89,7 +90,9 @@ r.get('/', ah(async (req, res) => {
   const coach = (team as any).coach ? await Coach.findById((team as any).coach).populate('club', 'name shortName crest leagueKey').lean() : null;
   const benchIds = Object.values(((team.toObject() as any).bench ?? {}) as Record<string, unknown>).filter(Boolean);
   const benchPlayers = benchIds.length ? await Player.find({ _id: { $in: benchIds } }).populate('club', 'name shortName crest leagueKey').lean() : [];
-  res.json({ team, squad, benchPlayers, coach, validation, marketOpen: await isMarketOpen(), currentRodada: rodada, nextRodada: await nextOpenRodada(), live, livePoints, squadValue });
+  const vr = await visibleRodada();
+  const rodadaAoVivo = vr && vr.status === 'fechada' ? await rodadaView(team._id, vr) : null;
+  res.json({ team, squad, benchPlayers, coach, rodadaAoVivo, validation, marketOpen: await isMarketOpen(), currentRodada: rodada, nextRodada: await nextOpenRodada(), live, livePoints, squadValue });
 }));
 
 r.post('/', ah(async (req, res) => {

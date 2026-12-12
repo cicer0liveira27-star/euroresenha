@@ -22,9 +22,9 @@ export function currentRank(p: P) {
 /** Aplica a posição se a fonte puder; devolve true se mudou algo. */
 export function applyPosition(p: P & { set?: (k: string, v: unknown) => void }, position: string | undefined | null, source: PositionSource, detail?: string) {
   if (!position) return false;
-  if (source === 'sumula') {
-    if (p.position) return false;
-  } else if (RANK[source] < currentRank(p)) return false;
+  // Desde 11/12 o admin cuida das posições: nenhuma fonte automática troca a posição de quem já
+  // tem uma; elas só preenchem jogador novo, ainda sem posição.
+  if (source !== 'admin' && p.position) return false;
   const changed = p.position !== position;
   p.position = position;
   p.positionSource = source;

@@ -14,6 +14,7 @@ import Rankings from './pages/Rankings';
 import Perfil from './pages/Perfil';
 import Admin from './pages/Admin';
 import Jogador from './pages/Jogador';
+import Times, { TimeView } from './pages/Times';
 
 function Private({ children, admin }: { children: React.ReactElement; admin?: boolean }) {
   const { user, ready } = useAuth();
@@ -28,7 +29,10 @@ export default function App() {
     <Routes>
       <Route path="/entrar" element={<AuthPage />} />
       <Route element={<Private><Layout /></Private>}>
-        <Route index element={<Dashboard />} />
+        <Route index element={<Navigate to="/meu-time" replace />} />
+        <Route path="inicio" element={<Dashboard />} />
+        <Route path="times" element={<Times />} />
+        <Route path="time/:id" element={<TimeView />} />
         <Route path="mercado" element={<Mercado />} />
         <Route path="meu-time" element={<MeuTime />} />
         <Route path="calendario" element={<Calendario />} />

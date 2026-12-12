@@ -1,6 +1,6 @@
 import { env } from '../config/env.js';
 import { LEAGUES, type LeagueDef } from '../config/leagues.js';
-import { Club, Competition, Match, Player, PlayerMatchStat, ProviderMap, SyncLog } from '../models/index.js';
+import { Club, Competition, Match, Player, PlayerMatchStat, ProviderMap, Rodada, SyncLog } from '../models/index.js';
 import { getCalendarProvider, getStatsProvider } from '../providers/index.js';
 import { WikimediaPhotos } from '../providers/wikimedia.js';
 import { MissingKeyError, QuotaExceededError, usageToday } from '../providers/http.js';
@@ -486,7 +486,59 @@ export async function runDailyBudget(trigger: Trigger = 'automatico') {
     const rest = await left();
     if (rest > 0) await safe(() => syncProfiles(trigger, Math.min(process.env.VERCEL ? 25 : rest, rest)));
   }
-  await safe(() => syncWikidataPositions(trigger, process.env.VERCEL ? 60 : 400, process.env.VERCEL ? 60_000 : 600_000));
   await safe(() => syncPhotos(trigger, process.env.VERCEL ? 40 : 150, process.env.VERCEL ? 60_000 : 600_000));
   return results;
+}
+
+/**
+ * Rodada ao vivo: enquanto a rodada está fechada (jogos acontecendo), a cada 10 minutos no máximo
+ * atualiza placar/situação dos jogos da rodada (football-data, 1 requisição por liga) e lê as
+ * estatísticas dos jogos que acabaram (Highlightly, poucos por vez para caber na cota do dia).
+ */
+export async function refreshLiveRodada() {
+  const rodada = await Rodada.findOne({ status: 'fechada' }).sort({ number: 1 });
+  if (!rodada?.start || !rodada.end) return null;
+  const now = Date.now();
+  if (now < rodada.start.getTime() || now > rodada.end.getTime() + 12 * 3600 * 1000) return null;
+  const last = await SyncLog.findOne({ operation: 'ao-vivo' }).sort({ startedAt: -1, createdAt: -1 }).lean();
+  const lastAt = (last as any)?.startedAt ?? (last as any)?.createdAt;
+  if (lastAt && now - new Date(lastAt).getTime() < 10 * 60 * 1000) return null;
+  const out: Record<string, unknown> = {};
+  try {
+    out.placar = await guarded('ao-vivo', async () => {
+      const cal = getCalendarProvider();
+      const run = new Run(cal.name, 'ao-vivo', 'automatico');
+      await run.start();
+      const pk = cal.name === 'football-data' ? 'footballData' : 'highlightly';
+      try {
+        for (const lg of LEAGUES) {
+          try {
+            const ms = await cal.fetchMatches(lg, env.SEASON_YEAR);
+            for (const m of ms) {
+              if (m.kickoff < rodada.start! || m.kickoff > rodada.end!) continue;
+              const match = await Match.findOne({ [`externalIds.${pk}`]: m.externalId });
+              if (!match) continue;
+              const changed = match.status !== m.status || match.score?.home !== m.score?.home || match.score?.away !== m.score?.away;
+              if (!changed) continue;
+              match.status = m.status as any;
+              if (m.score) match.set('score', m.score);
+              await match.save();
+              run.inc('jogosAtualizados');
+            }
+          } catch (e) {
+            run.err(e, lg.name);
+          }
+        }
+        return await run.finish(cal.requests ?? 0);
+      } catch (e) {
+        run.err(e, 'geral');
+        return run.finish(cal.requests ?? 0, 'erro', e instanceof Error ? e.message : String(e));
+      }
+    });
+  } catch {
+    return null; // outra sincronização em andamento: tenta no próximo ciclo
+  }
+  const pending = await Match.countDocuments({ kickoff: { $gte: rodada.start, $lte: rodada.end }, status: 'encerrado', statsStatus: 'pendente' });
+  if (pending > 0) out.estatisticas = await syncMatchStats('automatico', 5).catch((e) => String(e));
+  return out;
 }

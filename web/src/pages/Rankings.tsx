@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { useApi } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
@@ -15,7 +16,7 @@ export function StandingsTable({ rows, byRodada }: { rows: any[]; byRodada?: boo
         <tbody>{rows.map((r) => (
           <tr key={r.teamId} className={`border-t border-white/6 transition-colors hover:bg-white/[0.03] ${r.position === 1 ? 'bg-flood/[0.04]' : ''}`}>
             <td className="p-3"><span className={`h-display grid h-8 w-8 place-items-center rounded-lg text-lg ${MEDAL[r.position] ?? 'text-mute'}`}>{r.position}</span></td>
-            <td><div className="flex items-center gap-3"><Crest crest={r.crest} size={32} /><div><div className="font-semibold">{r.name}</div><div className="text-xs text-mute">{r.manager}</div></div></div></td>
+            <td><div className="flex items-center gap-3"><Crest crest={r.crest} size={32} /><div><Link to={`/time/${r.teamId}`} className="font-semibold hover:text-flood">{r.name}</Link><div className="text-xs text-mute">{r.manager}</div></div></div></td>
             <td><div className="flex gap-1">{r.history.slice(-6).map((h: any) => <span key={h.rodada} title={`Rodada ${h.rodada}`} className="rounded bg-white/5 px-1.5 py-0.5 text-[11px]">{pts(h.points)}</span>)}</div></td>
             <td className={`h-display pr-4 text-right text-xl ${r.position === 1 ? 'text-flood' : ''}`}>{pts(byRodada ? r.rodadaPoints : r.total)}</td>
           </tr>

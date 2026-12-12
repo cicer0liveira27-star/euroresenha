@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeftRight, CalendarDays, Download, Share, Flag, House, ListOrdered, LogOut, MoreHorizontal, Settings, Shirt, Trophy, UserRound, X,
+  Users, ArrowLeftRight, CalendarDays, Download, Share, Flag, House, ListOrdered, LogOut, MoreHorizontal, Settings, Shirt, Trophy, UserRound, X,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
@@ -13,9 +13,10 @@ interface NavGroup { heading?: string; items: NavItem[] }
 
 const GROUPS: NavGroup[] = [
   { items: [
-    { to: '/', label: 'Início', icon: House, end: true },
-    { to: '/mercado', label: 'Mercado', icon: ArrowLeftRight },
     { to: '/meu-time', label: 'Meu time', icon: Shirt },
+    { to: '/mercado', label: 'Mercado', icon: ArrowLeftRight },
+    { to: '/times', label: 'Times', icon: Users },
+    { to: '/inicio', label: 'Início', icon: House },
   ] },
   { heading: 'Temporada', items: [
     { to: '/calendario', label: 'Calendário', icon: CalendarDays },
@@ -29,7 +30,7 @@ const GROUPS: NavGroup[] = [
 const ACCOUNT: NavItem[] = [{ to: '/perfil', label: 'Perfil', icon: UserRound }];
 const ADMIN: NavItem = { to: '/admin', label: 'Admin', icon: Settings };
 /** Itens fixos da barra inferior no celular; o restante vai para "Mais". */
-const MOBILE_MAIN = ['/', '/mercado', '/meu-time', '/rodadas'];
+const MOBILE_MAIN = ['/meu-time', '/mercado', '/times', '/rodadas'];
 
 const initials = (name?: string) => (name ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join('');
 

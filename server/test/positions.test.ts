@@ -8,10 +8,15 @@ describe('ordem de confiança da posição', () => {
     expect(applyPosition(p, 'MEI', 'sumula')).toBe(false);
     expect(p.position).toBe('ATA');
   });
-  it('Wikidata passa por cima do perfil e da súmula', () => {
+  it('fontes automáticas não trocam posição existente (o admin cuida)', () => {
     const p: any = { position: 'MEI', positionSource: 'perfil' };
-    applyPosition(p, 'ATA', 'wikidata', 'winger (Wikidata)');
-    expect(p).toMatchObject({ position: 'ATA', positionSource: 'wikidata' });
+    expect(applyPosition(p, 'ATA', 'wikidata', 'winger (Wikidata)')).toBe(false);
+    expect(p.position).toBe('MEI');
+  });
+  it('jogador novo, sem posição, é preenchido', () => {
+    const p: any = {};
+    applyPosition(p, 'ATA', 'elenco');
+    expect(p.position).toBe('ATA');
   });
   it('perfil não desfaz o Wikidata', () => {
     const p: any = { position: 'ATA', positionSource: 'wikidata' };

@@ -5,7 +5,7 @@ import { getGameConfig } from './services/gameConfig.js';
 import { processRodadas } from './services/rodadas.js';
 import { runMigrations } from './services/migrations.js';
 import { background } from './utils/background.js';
-import { pendingDefenderPositions, syncWikidataPositions } from './services/sync.js';
+import { refreshLiveRodada } from './services/sync.js';
 import { expireInjuries } from './services/players.js';
 
 const app = createApp();
@@ -28,12 +28,8 @@ export default async function handler(req: Request, res: Response) {
     lastTick = Date.now();
     background(processRodadas());
     background(expireInjuries()); // lesões com retorno previsto já passado
-    // enquanto houver defensores com posição genérica, corrige um lote pelo Wikidata em segundo plano
-    background(
-      pendingDefenderPositions()
-        .then((n) => (n > 0 ? syncWikidataPositions('automatico', 80, 55_000) : null))
-        .catch(() => null),
-    );
+    // rodada em andamento: placares e estatísticas dos jogos que acabaram (no máximo a cada 10 min)
+    background(refreshLiveRodada().catch(() => null));
   }
   return app(req, res);
 }

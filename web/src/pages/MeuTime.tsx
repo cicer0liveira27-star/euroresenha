@@ -8,6 +8,7 @@ import { buildSlots, LineupPitch, SlotList, type Slot } from '../components/Line
 import { benchFromTeam, type Bench } from '../lib/lineup';
 import { SlotPicker } from '../components/SlotPicker';
 import { CoachPicker } from '../components/CoachPicker';
+import { RodadaScore } from '../components/RodadaScore';
 import { Kit } from '../components/Kit';
 import { KitEditor } from '../components/KitEditor';
 import { DEFAULT_KIT, type Kit as KitT } from '../lib/kit';
@@ -67,6 +68,13 @@ export default function MeuTime() {
   const [slot, setSlot] = useState<Slot | null>(null);
   const [saving, setSaving] = useState(false);
   const [coachOpen, setCoachOpen] = useState(false);
+
+  // rodada em andamento: recarrega a parcial a cada minuto
+  useEffect(() => {
+    if (!data?.rodadaAoVivo) return;
+    const t = setInterval(reload, 60_000);
+    return () => clearInterval(t);
+  }, [data?.rodadaAoVivo, reload]);
 
   useEffect(() => {
     if (!data?.team) return;
@@ -207,6 +215,11 @@ export default function MeuTime() {
           </div>
           {validation && !validation.ok && starters.length > 0 && <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-coral">{validation.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
         </Section>
+        {data.rodadaAoVivo && (
+          <Section title="Pontuação da rodada" kicker="Seus jogadores na rodada em andamento">
+            <RodadaScore view={data.rodadaAoVivo} live />
+          </Section>
+        )}
         <Section title="Fora da escalação" kicker={`${free.length} no elenco sem vaga`}>
           {!squad.length ? <Empty title="Elenco vazio">Toque numa vaga do campo para contratar, ou use o <Link to="/mercado" className="underline">mercado</Link>. Até {maxPlayers} jogadores (os reservas não contam nem custam saldo), no máximo {meta?.rules?.squad?.maxPerClub} por clube.</Empty> : (
             <div className="card divide-y divide-white/6">
