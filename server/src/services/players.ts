@@ -70,6 +70,8 @@ export async function rescoreAll() {
         secondYellow: s.secondYellow ?? 0,
         penaltiesMissed: s.penaltiesMissed,
         penaltiesSaved: s.penaltiesSaved,
+        penaltiesWon: (s as any).penaltiesWon,
+        penaltiesCommitted: (s as any).penaltiesCommitted,
         ownGoals: s.ownGoals ?? 0,
         cleanSheet: s.cleanSheet ?? false,
       },

@@ -568,7 +568,7 @@ export async function refreshLiveRodada() {
   const used = await usageToday('highlightly');
   const dayEnd = new Date(); dayEnd.setUTCHours(23, 59, 59, 999);
   const toFinish = await Match.countDocuments({ kickoff: { $gte: rodada.start, $lte: dayEnd }, statsStatus: 'pendente', status: { $in: ['agendado', 'ao_vivo', 'encerrado'] } });
-  let budget = limit - used - toFinish * 2;
+  let budget = process.env.APIFOOTBALL_KEY ? 0 : limit - used - toFinish * 2; // com API-Football, ela cuida do ao vivo
   if (budget > 0) {
     const live = await Match.find({ ...win, status: 'ao_vivo', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } }).select('kickoff liveReads liveReadAt').lean();
     const due = live.filter((m) => {

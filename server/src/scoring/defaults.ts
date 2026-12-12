@@ -27,14 +27,14 @@ export interface ScoringRule {
 export const DEFAULT_SCORING: ScoringRule[] = [
   // positivos
   { key: 'goal', label: 'Gol (G)', points: 8, enabled: true },
-  { key: 'penaltySaved', label: 'Defesa de pênalti (DP)', points: 0, byPosition: { GOL: 7 }, enabled: true, note: 'A fonte não informa pênaltis defendidos: fica 0 até haver dado.' },
+  { key: 'penaltySaved', label: 'Defesa de pênalti (DP)', points: 0, byPosition: { GOL: 7 }, enabled: true },
   { key: 'assist', label: 'Assistência (A)', points: 5, enabled: true },
   { key: 'cleanSheet', label: 'Jogo sem sofrer gols (SG)', points: 0, byPosition: { GOL: 5, ZAG: 5, LAT: 5 }, minMinutes: 1, enabled: true, note: 'Time sem levar gol no jogo, com o jogador em campo.' },
   { key: 'shotPost', label: 'Finalização na trave (FT)', points: 3, enabled: true, note: 'A fonte não informa bola na trave: fica 0 até haver dado.' },
   { key: 'tackle', label: 'Desarme (DS)', points: 1.5, enabled: true },
   { key: 'saves', label: 'Defesa (DE)', points: 0, per: 1, byPosition: { GOL: 1.3 }, enabled: true },
   { key: 'shotSaved', label: 'Finalização defendida (FD)', points: 1.2, enabled: true, note: 'Finalizações no alvo que não viraram gol.' },
-  { key: 'penaltyWon', label: 'Pênalti sofrido (PS)', points: 1, enabled: true, note: 'A fonte não informa pênalti sofrido: fica 0 até haver dado.' },
+  { key: 'penaltyWon', label: 'Pênalti sofrido (PS)', points: 1, enabled: true },
   { key: 'shotOff', label: 'Finalização para fora (FF)', points: 0.8, enabled: true },
   { key: 'foulSuffered', label: 'Falta sofrida (FS)', points: 0.5, enabled: true },
   // negativos
@@ -43,7 +43,7 @@ export const DEFAULT_SCORING: ScoringRule[] = [
   { key: 'red', label: 'Cartão vermelho (CV)', points: -3, enabled: true },
   { key: 'yellow', label: 'Cartão amarelo (CA)', points: -1, enabled: true },
   { key: 'goalsConceded', label: 'Gol sofrido (GS)', points: 0, per: 1, byPosition: { GOL: -1, ZAG: -1, LAT: -1 }, enabled: true },
-  { key: 'penaltyCommitted', label: 'Pênalti cometido (PC)', points: -1, enabled: true, note: 'A fonte não informa pênalti cometido: fica 0 até haver dado.' },
+  { key: 'penaltyCommitted', label: 'Pênalti cometido (PC)', points: -1, enabled: true },
   { key: 'foulCommitted', label: 'Falta cometida (FC)', points: -0.3, enabled: true },
   { key: 'offside', label: 'Impedimento (I)', points: -0.1, enabled: true },
 ];

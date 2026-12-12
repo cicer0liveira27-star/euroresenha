@@ -1,6 +1,6 @@
 import mongoose, { Schema, Types, InferSchemaType } from 'mongoose';
 
-const ext = { footballData: { type: Number, index: true, sparse: true }, highlightly: { type: Number, index: true, sparse: true } };
+const ext = { footballData: { type: Number, index: true, sparse: true }, highlightly: { type: Number, index: true, sparse: true }, apiFootball: { type: Number, index: true, sparse: true } };
 
 // ---------- Usuários ----------
 const userSchema = new Schema(
@@ -118,6 +118,7 @@ const matchSchema = new Schema(
     externalIds: ext,
     statsStatus: { type: String, enum: ['pendente', 'ok', 'indisponivel'], default: 'pendente', index: true },
     statsSyncedAt: Date,
+    statsSource: String, // quem fechou a estatística: api-football ou highlightly
     liveReads: { type: Number, default: 0 }, // leituras parciais do box-score com o jogo rolando
     liveReadAt: Date,
   },
@@ -153,6 +154,8 @@ const pmsSchema = new Schema(
     secondYellow: Number,
     penaltiesMissed: Number,
     penaltiesSaved: Number, // null quando a fonte não informa
+    penaltiesWon: Number,
+    penaltiesCommitted: Number,
     ownGoals: Number,
     cleanSheet: Boolean,
     provisional: Boolean, // só lances ao vivo (API-Football) até a estatística completa chegar
