@@ -113,6 +113,7 @@ export async function scoreRodada(rodada: InstanceType<typeof Rodada>, final = t
     clubSettled.set(c, ms.every((m) => m.status === 'adiado' || m.status === 'cancelado' || (m.status === 'encerrado' && m.statsStatus !== 'pendente')));
   }
   for (const s of snaps) {
+   try {
     let total = 0;
     const lineup = applySubstitutions(
       s.starters.map(String),
@@ -140,6 +141,10 @@ export async function scoreRodada(rodada: InstanceType<typeof Rodada>, final = t
     total += cp;
     s.points = Math.round(total * 10) / 10;
     await s.save();
+   } catch (e) {
+    // um time com dado inválido não pode travar a apuração dos outros
+    console.error('[scoreRodada]', String(s.team), e);
+   }
   }
   // total do time = soma das rodadas
   const teamIds = [...new Set(snaps.map((s) => String(s.team)))];

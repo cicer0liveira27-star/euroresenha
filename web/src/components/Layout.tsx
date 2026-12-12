@@ -90,8 +90,8 @@ export function Layout() {
     <div className="mx-auto flex min-h-screen max-w-[1440px]">
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-white/6 bg-pitch-950/40 px-4 py-5 md:flex">
         <div className="mb-6 px-2">
-          <div className="h-display text-3xl leading-none">Euro<span className="text-flood">Resenha</span></div>
-          <div className="mt-1.5 text-[11px] font-semibold tracking-[0.2em] text-mute">FANTASY · {meta?.season ?? '2026/2027'}</div>
+          <img src="/logo.webp" alt="EuroResenha" width={176} height={176} className="mx-auto h-44 w-44" />
+          <div className="mt-1 text-center text-[11px] font-semibold tracking-[0.2em] text-mute">FANTASY · {meta?.season ?? '2026/2027'}</div>
         </div>
 
         <nav aria-label="Principal" className="flex flex-1 flex-col gap-5 overflow-y-auto">
@@ -124,7 +124,7 @@ export function Layout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/6 bg-pitch-950/85 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] backdrop-blur md:hidden">
-          <div className="h-display text-2xl">Euro<span className="text-flood">Resenha</span></div>
+          <div className="flex items-center gap-2"><img src="/logo-sm.webp" alt="" width={40} height={40} className="h-10 w-10" /><span className="h-display text-2xl">Euro<span className="text-flood">Resenha</span></span></div>
           <MarketPill open={meta?.marketOpen} long />
         </header>
         <main className="flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6 md:px-10 md:pb-10 md:pt-8"><Outlet /></main>

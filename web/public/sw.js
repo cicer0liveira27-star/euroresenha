@@ -2,7 +2,7 @@
 // - Navegação: rede primeiro, cai para o index.html em cache quando offline.
 // - Arquivos estáticos (JS/CSS/ícones/fontes): cache primeiro, atualiza em segundo plano.
 // - /api nunca é cacheado: pontuação, mercado e login precisam estar sempre frescos.
-const VERSION = 'er-v3';
+const VERSION = 'er-v4';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

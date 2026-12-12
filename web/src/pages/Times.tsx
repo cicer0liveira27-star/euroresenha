@@ -106,8 +106,8 @@ function AdminEscalacao({ teamId, lineup, onSaved }: { teamId: string; lineup: a
           <div key={k} className="flex flex-wrap items-center gap-2 py-2">
             <span className="w-20 text-xs font-bold uppercase text-mute">{label}</span>
             <button type="button" onClick={() => setSearch({ pos: k, q: '' })} className="min-w-0 flex-1 truncate text-left text-sm font-semibold hover:text-flood">{bench[k]?.name ?? <span className="text-mute">escolher…</span>}</button>
-            {bench[k] && <button type="button" title="Reserva de luxo" onClick={() => setLuxury(luxury === String(bench[k]._id) ? null : String(bench[k]._id))} className={`chip inline-flex items-center gap-1 ${luxury === String(bench[k]._id) ? 'bg-flood/20 text-flood' : 'bg-white/5 text-mute'}`}><Star size={12} /> Luxo</button>}
-            {bench[k] && <button type="button" onClick={() => { if (luxury === String(bench[k]._id)) setLuxury(null); setBench({ ...bench, [k]: null }); }} className="text-xs text-mute hover:text-coral">tirar</button>}
+            {bench[k] && <button type="button" title="Reserva de luxo" onClick={() => setLuxury(luxury === k ? null : k)} className={`chip inline-flex items-center gap-1 ${luxury === k ? 'bg-flood/20 text-flood' : 'bg-white/5 text-mute'}`}><Star size={12} /> Luxo</button>}
+            {bench[k] && <button type="button" onClick={() => { if (luxury === k) setLuxury(null); setBench({ ...bench, [k]: null }); }} className="text-xs text-mute hover:text-coral">tirar</button>}
           </div>
         ))}
         <div className="flex items-center gap-2 py-2">

@@ -283,7 +283,7 @@ r.post('/clubs/:id/reviewed', ah(async (req, res) => {
 const oid = z.string().regex(/^[a-f0-9]{24}$/).nullable().optional();
 const escalacaoBody = z.object({
   bench: z.object({ GOL: oid, ZAG: oid, LAT: oid, MEI: oid, ATA: oid }).partial().optional(),
-  luxury: oid,
+  luxury: z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']).nullable().optional(), // posição do reserva de luxo
   coach: oid,
 });
 r.put('/teams/:id/escalacao', ah(async (req, res) => {
@@ -302,9 +302,9 @@ r.put('/teams/:id/escalacao', ah(async (req, res) => {
       bench[pos] = id;
     }
   }
-  let luxury = b.luxury === undefined ? ((team as any).luxury ? String((team as any).luxury) : null) : b.luxury;
-  if (luxury && !Object.values(bench).some((v) => v && String(v) === luxury)) throw new GameError('A reserva de luxo precisa estar no banco.');
-  let coach = b.coach === undefined ? ((team as any).coach ? String((team as any).coach) : null) : b.coach;
+  const luxury = b.luxury === undefined ? ((team as any).luxury ?? null) : b.luxury;
+  if (luxury && !bench[luxury]) throw new GameError('A reserva de luxo precisa ter um reserva nessa posição.');
+  const coach = b.coach === undefined ? ((team as any).coach ? String((team as any).coach) : null) : b.coach;
   if (coach && !(await Coach.exists({ _id: coach }))) throw new GameError('Técnico não encontrado.');
   team.set('bench', bench);
   team.set('luxury', luxury || null);

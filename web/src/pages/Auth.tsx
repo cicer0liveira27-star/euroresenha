@@ -27,7 +27,7 @@ export default function AuthPage() {
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-t from-pitch-950 via-pitch-950/40 to-transparent" />
         <div className="relative text-xs font-bold tracking-[0.3em] text-flood">TEMPORADA 2026/2027</div>
         <div className="relative">
-          <div className="h-display text-8xl leading-[0.82]">Euro<br /><span className="text-flood">Resenha</span></div>
+          <img src="/logo.webp" alt="EuroResenha" width={320} height={320} className="h-80 w-80" />
           <p className="mt-6 max-w-md text-chalk/80">Fantasy das cinco grandes ligas europeias com jogadores reais e pontuação pelos eventos de cada partida.</p>
           <ul className="mt-6 flex flex-wrap gap-2">
             {Object.entries(LEAGUE_NAME).map(([k, v]) => (
@@ -40,7 +40,7 @@ export default function AuthPage() {
       </div>
       <div className="flex items-center justify-center p-6">
         <form onSubmit={submit} className="w-full max-w-sm">
-          <div className="h-display mb-6 text-4xl lg:hidden">Euro<span className="text-flood">Resenha</span></div>
+          <img src="/logo.webp" alt="EuroResenha" width={176} height={176} className="mx-auto mb-4 h-44 w-44 lg:hidden" />
           <h1 className="h-display text-3xl">{mode === 'login' ? 'Bem-vindo de volta' : 'Crie sua conta'}</h1>
           <p className="mt-1 text-sm text-mute">{mode === 'login' ? 'Entre para escalar seu time da rodada.' : 'Monte seu elenco e dispute com os amigos.'}</p>
           <div role="tablist" aria-label="Modo" className="mt-5 grid grid-cols-2 rounded-xl border border-white/10 bg-pitch-900/70 p-1">

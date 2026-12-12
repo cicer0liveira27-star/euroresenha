@@ -167,15 +167,19 @@ r.get('/rodadas/:number/jogadores', ah(async (req, res) => {
   const rodada = await Rodada.findOne({ number: Number(req.params.number) }).lean();
   if (!rodada) return res.status(404).json({ error: 'Rodada não encontrada.' });
   const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 300));
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 40) : '';
+  const qre = new RegExp(escapeRe(stripAccents(q).toLowerCase()), 'i');
   const rows = await PlayerMatchStat.aggregate([
     { $match: { kickoff: { $gte: rodada.start, $lte: rodada.end }, minutes: { $gt: 0 } } },
     { $group: { _id: '$player', points: { $sum: '$points' }, minutes: { $sum: '$minutes' }, goals: { $sum: '$goals' }, assists: { $sum: '$assists' }, yellow: { $sum: '$yellow' }, red: { $sum: '$red' } } },
-    { $sort: { points: -1, minutes: -1 } },
-    { $limit: limit },
+    { $setWindowFields: { sortBy: { points: -1, minutes: -1 }, output: { rank: { $documentNumber: {} } } } },
+    ...(q ? [] : [{ $limit: limit }]),
     { $lookup: { from: 'players', localField: '_id', foreignField: '_id', as: 'p' } },
     { $unwind: '$p' },
     { $lookup: { from: 'clubs', localField: 'p.club', foreignField: '_id', as: 'c' } },
-    { $project: { points: { $round: ['$points', 1] }, minutes: 1, goals: 1, assists: 1, yellow: 1, red: 1, name: '$p.name', position: '$p.position', photo: '$p.photo', club: { $first: { $map: { input: '$c', as: 'x', in: { name: '$$x.name', shortName: '$$x.shortName', crest: '$$x.crest' } } } } } },
+    ...(q ? [{ $match: { $or: [{ 'p.normName': qre }, { 'p.name': qre }, { 'c.name': qre }, { 'c.shortName': qre }] } }, { $limit: limit }] : []),
+    { $sort: { rank: 1 } },
+    { $project: { rank: 1, points: { $round: ['$points', 1] }, minutes: 1, goals: 1, assists: 1, yellow: 1, red: 1, name: '$p.name', position: '$p.position', photo: '$p.photo', club: { $first: { $map: { input: '$c', as: 'x', in: { name: '$$x.name', shortName: '$$x.shortName', crest: '$$x.crest' } } } } } },
   ]);
   const sc = await scoutsByPlayer(rodada.start, rodada.end, rows.map((r) => r._id));
   res.json({ rodada: { number: rodada.number, status: rodada.status }, items: rows.map((r) => ({ ...r, scouts: sc.get(String(r._id)) ?? {} })) });
