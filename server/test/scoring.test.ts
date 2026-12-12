@@ -18,9 +18,14 @@ describe('motor de pontuação', () => {
     const r = scoreLine({ ...base, position: 'GOL', saves: 7, goalsConceded: 0, cleanSheet: true }, DEFAULT_SCORING);
     expect(r.points).toBe(14.1); // 5 + 9,1
   });
-  it('zagueiro: −1 por gol sofrido e −3 gol contra', () => {
+  it('zagueiro não perde ponto por gol sofrido (só o SG); −3 gol contra', () => {
     const r = scoreLine({ ...base, position: 'ZAG', goalsConceded: 5, ownGoals: 1, cleanSheet: false }, DEFAULT_SCORING);
-    expect(r.points).toBe(-8);
+    expect(r.points).toBe(-3);
+  });
+  it('goleiro: SG +5 sem gol; com gols perde o SG e −1 por gol', () => {
+    expect(scoreLine({ ...base, position: 'GOL', goalsConceded: 0, cleanSheet: true }, DEFAULT_SCORING).points).toBe(5);
+    expect(scoreLine({ ...base, position: 'GOL', goalsConceded: 1, cleanSheet: false }, DEFAULT_SCORING).points).toBe(-1);
+    expect(scoreLine({ ...base, position: 'GOL', goalsConceded: 3, cleanSheet: false }, DEFAULT_SCORING).points).toBe(-3);
   });
   it('SG vale para quem entrou em campo; meia não ganha SG', () => {
     expect(scoreLine({ ...base, minutes: 10, position: 'LAT', cleanSheet: true }, DEFAULT_SCORING).points).toBe(5);

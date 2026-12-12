@@ -34,6 +34,9 @@ describe('API-Football: estatística ao vivo', () => {
     const pts = scoreLine({ ...sch, position: 'ZAG' } as any, DEFAULT_SCORING);
     expect(pts.breakdown.map((b) => b.rule)).not.toContain('cleanSheet');
     expect(pts.breakdown.find((b) => b.rule === 'penaltyCommitted')?.points).toBe(-1);
+    expect(pts.breakdown.map((b) => b.rule)).not.toContain('goalsConceded'); // zagueiro só perde o SG
+    const gk = scoreLine({ ...l.find((x) => x.afId === 10)!.line, position: 'GOL' } as any, DEFAULT_SCORING);
+    expect(gk.breakdown.find((b) => b.rule === 'goalsConceded')?.points).toBe(-1);
     const ry = l.find((x) => x.afId === 12)!.line;
     expect(ry.cleanSheet).toBe(true);
   });

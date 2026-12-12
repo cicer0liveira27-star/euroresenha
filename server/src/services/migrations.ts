@@ -40,6 +40,21 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
     },
   },
   {
+    // 12/12: gol sofrido (GS) só desconta do goleiro; zagueiro e lateral só perdem o SG no 1º gol.
+    key: '2026-12-12-gs-so-goleiro',
+    run: async () => {
+      const gs = DEFAULT_SCORING.find((r) => r.key === 'goalsConceded')!;
+      const sg = DEFAULT_SCORING.find((r) => r.key === 'cleanSheet')!;
+      await GameConfig.updateOne(
+        { singleton: 'main' },
+        { $set: { 'scoring.$[gs].byPosition': gs.byPosition, 'scoring.$[gs].note': gs.note, 'scoring.$[sg].note': sg.note } },
+        { arrayFilters: [{ 'gs.key': 'goalsConceded' }, { 'sg.key': 'cleanSheet' }] },
+      );
+      background(rescoreAll().catch((e) => console.error('[rescore]', e)));
+      return { ok: true };
+    },
+  },
+  {
     // Técnicos (11/12): vêm com os clubes da football-data. Busca agora em segundo plano.
     key: '2026-12-11-tecnicos',
     run: async () => {
