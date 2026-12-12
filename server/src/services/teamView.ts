@@ -40,7 +40,7 @@ export async function rodadaView(teamId: Types.ObjectId | string, rodada: Instan
   let coach = null;
   if (s.coach) {
     const c = await Coach.findById(s.coach).select('name club price').populate('club', 'name shortName crest').lean();
-    if (c) coach = { ...c, points: s.coachPoints ?? (c.club ? (await coachPointsFor(String((c.club as any)._id ?? c.club), rodada.start, rodada.end)).points : 0) };
+    if (c) coach = { ...c, points: rodada.status === 'pontuada' && s.coachPoints != null ? s.coachPoints : (c.club ? (await coachPointsFor(String((c.club as any)._id ?? c.club), rodada.start, rodada.end)).points : 0) };
   }
   return {
     rodada: { number: rodada.number, status: rodada.status, start: rodada.start, end: rodada.end },

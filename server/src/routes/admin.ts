@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { LEAGUE_KEYS, LEAGUES } from '../config/leagues.js';
-import { Club, FantasyTeam, Match, Player, PlayerMatchStat, ProviderMap, Rodada, SyncLog, User } from '../models/index.js';
+import { Club, Coach, FantasyTeam, LineupSnapshot, Match, Player, PlayerMatchStat, ProviderMap, Rodada, SyncLog, User } from '../models/index.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { ah, parse } from '../middleware/errors.js';
 import { usageToday } from '../providers/http.js';
@@ -276,6 +276,51 @@ r.post('/clubs/:id/merge', ah(async (req, res) => {
 r.post('/clubs/:id/reviewed', ah(async (req, res) => {
   await Club.updateOne({ _id: req.params.id }, { $set: { needsReview: false } });
   res.json({ ok: true });
+}));
+
+// Banco, reserva de luxo e técnico de um time (quando o dono esquece de salvar). Vale para o time e
+// para a escalação da rodada em andamento (fechada), se houver. Admin não tem trava de preço.
+const oid = z.string().regex(/^[a-f0-9]{24}$/).nullable().optional();
+const escalacaoBody = z.object({
+  bench: z.object({ GOL: oid, ZAG: oid, LAT: oid, MEI: oid, ATA: oid }).partial().optional(),
+  luxury: oid,
+  coach: oid,
+});
+r.put('/teams/:id/escalacao', ah(async (req, res) => {
+  const b = parse(escalacaoBody, req.body);
+  const team = await FantasyTeam.findById(req.params.id);
+  if (!team) throw new GameError('Time não encontrado.', 404);
+  const starters = new Set(((team as any).starters ?? []).map(String));
+  const bench: Record<string, any> = { ...((team as any).bench?.toObject?.() ?? (team as any).bench ?? {}) };
+  if (b.bench) {
+    for (const [pos, id] of Object.entries(b.bench)) {
+      if (!id) { bench[pos] = null; continue; }
+      const p = await Player.findById(id).select('position name').lean();
+      if (!p) throw new GameError(`Jogador não encontrado (${pos}).`);
+      if (p.position !== pos) throw new GameError(`${p.name} não é ${pos}.`);
+      if (starters.has(String(id))) throw new GameError(`${p.name} já é titular.`);
+      bench[pos] = id;
+    }
+  }
+  let luxury = b.luxury === undefined ? ((team as any).luxury ? String((team as any).luxury) : null) : b.luxury;
+  if (luxury && !Object.values(bench).some((v) => v && String(v) === luxury)) throw new GameError('A reserva de luxo precisa estar no banco.');
+  let coach = b.coach === undefined ? ((team as any).coach ? String((team as any).coach) : null) : b.coach;
+  if (coach && !(await Coach.exists({ _id: coach }))) throw new GameError('Técnico não encontrado.');
+  team.set('bench', bench);
+  team.set('luxury', luxury || null);
+  team.set('coach', coach || null);
+  await team.save();
+  await recomputeBudgets();
+  const rodada = await Rodada.findOne({ status: 'fechada' }).sort({ number: 1 });
+  let snapshot = false;
+  if (rodada) {
+    const u = await LineupSnapshot.updateOne(
+      { team: team._id, rodada: rodada._id },
+      { $set: { bench, luxury: luxury || null, coach: coach || null }, $unset: { coachPoints: 1 } },
+    );
+    snapshot = u.matchedCount > 0;
+  }
+  res.json({ ok: true, rodada: rodada?.number ?? null, snapshot });
 }));
 
 r.get('/users', ah(async (_req, res) => res.json(await User.find().sort({ createdAt: -1 }).limit(500).lean())));
