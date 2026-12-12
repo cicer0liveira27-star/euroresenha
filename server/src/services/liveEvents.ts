@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { Club, Match, Player, PlayerMatchStat, SyncLog } from '../models/index.js';
 import { AF_LEAGUES, ApiFootball, tallyEvents, type AfFixture } from '../providers/apiFootball.js';
+import { usageToday } from '../providers/http.js';
 import { scoreLine } from '../scoring/engine.js';
 import { getGameConfig } from './gameConfig.js';
 import { samePerson } from './linking.js';
@@ -27,8 +28,15 @@ export async function refreshApiFootballLive(rodada: { start?: Date | null; end?
   // só quando há jogo da rodada que pode estar rolando (começou há menos de 2h15)
   const rolling = await Match.countDocuments({ kickoff: { $gte: new Date(Math.max(rodada.start.getTime(), now - 135 * 60000)), $lte: new Date(Math.min(rodada.end.getTime(), now + 60000)) }, statsStatus: 'pendente' });
   if (!rolling) return null;
+  // intervalo que faz as 100 leituras do dia durarem até o fim do último jogo de hoje (mín. 4, máx. 15 min)
+  const dayEnd = new Date(now); dayEnd.setUTCHours(23, 59, 59, 999);
+  const lastToday = await Match.findOne({ kickoff: { $gte: new Date(now - 135 * 60000), $lte: dayEnd } }).sort({ kickoff: -1 }).select('kickoff').lean();
+  const minutesLeft = lastToday?.kickoff ? Math.max(0, (new Date(lastToday.kickoff).getTime() + 115 * 60000 - now) / 60000) : 0;
+  const quotaLeft = Number(process.env.APIFOOTBALL_DAILY_LIMIT || 100) - (await usageToday('api-football'));
+  if (quotaLeft <= 0) return null;
+  const every = Math.min(15, Math.max(4, minutesLeft / Math.max(1, quotaLeft - 2)));
   const last = await SyncLog.findOne({ operation: 'lances-ao-vivo' }).sort({ createdAt: -1 }).lean();
-  if (last && now - new Date((last as any).createdAt).getTime() < 4 * 60000) return null;
+  if (last && now - new Date((last as any).createdAt).getTime() < every * 60000) return null;
   const log = await SyncLog.create({ provider: 'api-football', operation: 'lances-ao-vivo', trigger: 'automatico' });
   const summary: Record<string, number> = {};
   const errors: { at: Date; message: string; context?: string }[] = [];
