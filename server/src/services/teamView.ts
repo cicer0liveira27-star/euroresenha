@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { Coach, LineupSnapshot, Player, Rodada } from '../models/index.js';
 import { coachPointsFor } from './coaches.js';
 import { pointsByPlayer } from './rodadas.js';
+import { scoutsByPlayer } from './scouts.js';
 
 /**
  * Rodada que pode ser mostrada para qualquer um: a que está em andamento (mercado fechado) ou,
@@ -21,6 +22,7 @@ export async function rodadaView(teamId: Types.ObjectId | string, rodada: Instan
   const benchIds = Object.values(s.bench ?? {}).filter(Boolean) as Types.ObjectId[];
   const ids = [...snap.starters, ...benchIds];
   const pts = await pointsByPlayer(rodada.start, rodada.end, ids);
+  const sc = await scoutsByPlayer(rodada.start, rodada.end, ids);
   const players = await Player.find({ _id: { $in: ids } }).select('name position photo price club status').populate('club', 'name shortName crest').lean();
   const byId = new Map(players.map((p) => [String(p._id), p]));
   // substituições já resolvidas pela apuração (reserva/reserva de luxo); se ainda não houver, os titulares
@@ -30,6 +32,7 @@ export async function rodadaView(teamId: Types.ObjectId | string, rodada: Instan
   const lineup = resolved.map((e) => ({
     ...e,
     info: byId.get(e.player) ?? null,
+    scouts: sc.get(e.player) ?? {},
     played: (pts.get(e.player)?.played ?? 0) > 0,
     out: e.subFor ? byId.get(e.subFor)?.name : undefined,
   }));

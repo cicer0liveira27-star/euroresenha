@@ -15,7 +15,7 @@ function setup() {
 export const pushPublicKey = () => PUBLIC ?? null;
 
 /** Manda uma notificação para todos os aparelhos de um usuário; remove inscrições que expiraram. */
-export async function sendToUser(userId: Types.ObjectId | string, payload: { title: string; body: string; url?: string; tag?: string }) {
+export async function sendToUser(userId: Types.ObjectId | string, payload: { title: string; body: string; url?: string; tag?: string; kind?: 'gol' | 'cartao' }) {
   if (!setup()) return 0;
   const subs = await PushSubscription.find({ user: userId }).lean();
   let sent = 0;
@@ -65,6 +65,7 @@ export async function notifyMatchEvents(matchId: Types.ObjectId) {
     // cada lance vira uma chave (jogo + time + jogador + tipo + quantidade): a leitura parcial avisa o
     // que já aconteceu e a leitura final avisa só o que for novo
     const fresh: string[] = [];
+    let good = false; // gol ou assistência = torcida vibrando; só cartão = torcida desanimada
     for (const r of rows.filter((x) => inTeam.has(String(x.player)))) {
       const name = players.get(String(r.player)) ?? 'jogador';
       const red = (r.red ?? 0) > 0 || ((r as any).secondYellow ?? 0) > 0;
@@ -79,6 +80,7 @@ export async function notifyMatchEvents(matchId: Types.ObjectId) {
         try {
           await NotifyLog.create({ key: `${matchId}:${snap.team}:${r.player}:${type}:${count}` });
           fresh.push(text);
+          if (type === 'gol' || type === 'assist') good = true;
         } catch {
           /* já avisado */
         }
@@ -87,7 +89,7 @@ export async function notifyMatchEvents(matchId: Types.ObjectId) {
     if (!fresh.length) continue;
     const team = await FantasyTeam.findById(snap.team).select('owner').lean();
     if (!team?.owner) continue;
-    sent += await sendToUser(team.owner, { title: fresh.length === 1 ? fresh[0] : `${fresh.length} lances do seu time`, body: [fresh.length > 1 ? fresh.join('\n') : '', score].filter(Boolean).join('\n'), url: '/meu-time', tag: `jogo-${matchId}-${Date.now()}` });
+    sent += await sendToUser(team.owner, { title: fresh.length === 1 ? fresh[0] : `${fresh.length} lances do seu time`, body: [fresh.length > 1 ? fresh.join('\n') : '', score].filter(Boolean).join('\n'), url: '/meu-time', tag: `jogo-${matchId}-${Date.now()}`, kind: good ? 'gol' : 'cartao' });
   }
   return { sent };
 }

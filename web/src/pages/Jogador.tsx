@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { ScoutChips } from '../components/ScoutChips';
+import { SCOUTS, sumBreakdowns } from '../lib/scouts';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -54,19 +56,20 @@ export default function Jogador() {
           {!history.length ? <Empty title="Sem partidas registradas nesta temporada" /> : (
             <div className="card overflow-x-auto">
               <table className="w-full min-w-[640px] text-sm">
-                <thead className="text-left text-[11px] uppercase text-mute"><tr><th className="p-3">Rod.</th><th>Data</th><th>Partida</th><th>Min</th><th>G</th><th>A</th><th>CA</th><th>CV</th><th className="pr-3 text-right">Pts</th></tr></thead>
+                <thead className="text-left text-[11px] uppercase text-mute"><tr><th className="p-3">Rod.</th><th>Data</th><th>Partida</th><th>Min</th><th>Scouts</th><th className="pr-3 text-right">Pts</th></tr></thead>
                 <tbody>{history.map((h: any) => (
                   <tr key={h._id} className="border-t border-white/6" title={(h.breakdown ?? []).map((b: any) => `${b.label}: ${b.points > 0 ? '+' : ''}${b.points}`).join('\n')}>
                     <td className="p-3">{h.rodada ?? '—'}</td><td>{dt(h.kickoff, { day: '2-digit', month: '2-digit' })}</td>
                     <td className="max-w-[220px] truncate">{h.match?.home?.shortName ?? h.match?.home?.name} {h.match?.score ? `${h.match.score.home}–${h.match.score.away}` : 'x'} {h.match?.away?.shortName ?? h.match?.away?.name}</td>
-                    <td>{h.minutes}</td><td>{h.goals}</td><td>{h.assists}</td><td>{h.yellow}</td><td>{h.red}</td>
+                    <td>{h.minutes}</td><td className="py-2"><ScoutChips scouts={sumBreakdowns([h.breakdown ?? []])} />{!h.breakdown?.length && <span className="text-xs text-mute">—</span>}</td>
                     <td className="h-display pr-3 text-right text-lg text-flood">{pts(h.points)}</td>
                   </tr>
                 ))}</tbody>
               </table>
             </div>
           )}
-          <p className="mt-2 text-[11px] text-mute">Passe o mouse numa linha para ver o detalhamento da pontuação. <Link to="/mercado" className="underline">Voltar ao mercado</Link></p>
+          <SeasonScouts history={history} />
+          <p className="mt-2 text-[11px] text-mute">Toque ou passe o mouse numa sigla para ver o nome do scout e quanto ele valeu. <Link to="/mercado" className="underline">Voltar ao mercado</Link></p>
         </Section>
       </div>
     </div>
@@ -168,6 +171,32 @@ function StatusAdmin({ player, onSaved }: { player: any; onSaved: () => void }) 
       </div>
       {msg && <p className="text-xs text-mute">{msg}</p>}
       <p className="text-[11px] text-mute">Com data de retorno, o jogador volta a "ativo" sozinho no dia seguinte.</p>
+    </div>
+  );
+}
+
+/** Todos os scouts da temporada: quantidade e pontos de cada um. */
+function SeasonScouts({ history }: { history: any[] }) {
+  const total = sumBreakdowns(history.map((h) => h.breakdown ?? []));
+  const list = SCOUTS.filter((s) => total[s.key]?.qty);
+  if (!list.length) return null;
+  return (
+    <div className="mt-4">
+      <h3 className="mb-2 text-[11px] font-bold uppercase tracking-[0.2em] text-mute">Scouts na temporada</h3>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+        {list.map((s) => {
+          const v = total[s.key];
+          return (
+            <div key={s.key} className="card flex items-center gap-3 px-3 py-2">
+              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm font-black ${v.points >= 0 ? 'bg-flood/15 text-flood' : 'bg-coral/15 text-coral'}`}>{s.abbr}</span>
+              <div className="min-w-0">
+                <div className="truncate text-xs text-mute">{s.label}</div>
+                <div className="text-sm font-bold">{v.qty.toLocaleString('pt-BR')} <span className={`text-xs font-semibold ${v.points >= 0 ? 'text-flood' : 'text-coral'}`}>({v.points > 0 ? '+' : ''}{v.points.toLocaleString('pt-BR')} pts)</span></div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowDownUp } from 'lucide-react';
 import { Img } from './ui';
 import { pts } from '../lib/format';
+import { ScoutChips } from './ScoutChips';
 
 const ORDER = ['GOL', 'LAT', 'ZAG', 'MEI', 'ATA'];
 const FULL: Record<string, string> = { GOL: 'GOL', ZAG: 'ZAG', LAT: 'LAT', MEI: 'MEI', ATA: 'ATA' };
@@ -39,6 +40,7 @@ export function RodadaScore({ view, live }: { view: any; live?: boolean }) {
                 {e.subFor && <span className="inline-flex items-center gap-0.5 text-amber-300"><ArrowDownUp className="h-3 w-3" aria-hidden />{e.luxury ? 'luxo' : 'reserva'} no lugar de {e.out}</span>}
                 {!e.subFor && !e.played && <span>não jogou (ainda)</span>}
               </div>
+              <ScoutChips scouts={e.scouts} className="mt-0.5" />
             </div>
             <span className={`w-14 text-right font-bold tabular-nums ${e.points > 0 ? 'text-flood' : e.points < 0 ? 'text-coral' : 'text-mute'}`}>{pts(e.points)}</span>
           </li>

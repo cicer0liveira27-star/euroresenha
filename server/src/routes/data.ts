@@ -7,6 +7,7 @@ import { ah, parse } from '../middleware/errors.js';
 import { currentRodada, isMarketOpen, nextOpenRodada } from '../services/rodadas.js';
 import { getGameConfig } from '../services/gameConfig.js';
 import { stripAccents } from '../utils/names.js';
+import { scoutsByPlayer } from '../services/scouts.js';
 
 const r = Router();
 
@@ -176,7 +177,8 @@ r.get('/rodadas/:number/jogadores', ah(async (req, res) => {
     { $lookup: { from: 'clubs', localField: 'p.club', foreignField: '_id', as: 'c' } },
     { $project: { points: { $round: ['$points', 1] }, minutes: 1, goals: 1, assists: 1, yellow: 1, red: 1, name: '$p.name', position: '$p.position', photo: '$p.photo', club: { $first: { $map: { input: '$c', as: 'x', in: { name: '$$x.name', shortName: '$$x.shortName', crest: '$$x.crest' } } } } } },
   ]);
-  res.json({ rodada: { number: rodada.number, status: rodada.status }, items: rows });
+  const sc = await scoutsByPlayer(rodada.start, rodada.end, rows.map((r) => r._id));
+  res.json({ rodada: { number: rodada.number, status: rodada.status }, items: rows.map((r) => ({ ...r, scouts: sc.get(String(r._id)) ?? {} })) });
 }));
 
 r.get('/rodadas/:number/destaques', ah(async (req, res) => {

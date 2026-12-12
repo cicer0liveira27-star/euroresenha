@@ -2,7 +2,7 @@
 // - Navegação: rede primeiro, cai para o index.html em cache quando offline.
 // - Arquivos estáticos (JS/CSS/ícones/fontes): cache primeiro, atualiza em segundo plano.
 // - /api nunca é cacheado: pontuação, mercado e login precisam estar sempre frescos.
-const VERSION = 'er-v2';
+const VERSION = 'er-v3';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -49,15 +49,20 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let data = {};
   try { data = e.data ? e.data.json() : {}; } catch { data = { title: 'EuroResenha', body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(
+  const kind = data.kind === 'cartao' ? 'cartao' : 'gol';
+  e.waitUntil(Promise.all([
     self.registration.showNotification(data.title || 'EuroResenha', {
       body: data.body || '',
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
       tag: data.tag,
+      // vibração: comemoração (curtas e rápidas) para gol/assistência, uma longa para cartão
+      vibrate: kind === 'gol' ? [120, 60, 120, 60, 120, 60, 400] : [600],
       data: { url: data.url || '/meu-time' },
     }),
-  );
+    // com o EuroResenha aberto, a página toca o som da torcida
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => list.forEach((c) => c.postMessage({ type: 'alerta', kind }))),
+  ]));
 });
 
 self.addEventListener('notificationclick', (e) => {

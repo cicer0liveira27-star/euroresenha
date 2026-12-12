@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { useApi } from '../lib/hooks';
 import { Img } from './ui';
 import { pts } from '../lib/format';
+import { ScoutChips } from './ScoutChips';
 
 /** Todos os jogadores que entraram em campo na rodada, do maior para o menor (marca os do seu time). */
 export function RodadaPlayers({ rodada, mine, tick }: { rodada: number; mine?: Set<string>; tick?: number }) {
@@ -21,11 +22,8 @@ export function RodadaPlayers({ rodada, mine, tick }: { rodada: number; mine?: S
               <span className="font-bold">{p.position}</span>
               {p.club?.crest && <img src={p.club.crest} alt="" className="h-3.5 w-3.5 object-contain" />}
               <span className="truncate">{p.club?.shortName ?? p.club?.name}</span>
-              {p.goals > 0 && <span>⚽{p.goals > 1 ? p.goals : ''}</span>}
-              {p.assists > 0 && <span>🅰️{p.assists > 1 ? p.assists : ''}</span>}
-              {p.yellow > 0 && <span>🟨</span>}
-              {p.red > 0 && <span>🟥</span>}
             </div>
+            <ScoutChips scouts={p.scouts} className="mt-0.5" />
           </div>
           <span className={`w-14 text-right font-bold tabular-nums ${p.points > 0 ? 'text-flood' : p.points < 0 ? 'text-coral' : 'text-mute'}`}>{pts(p.points)}</span>
         </li>
