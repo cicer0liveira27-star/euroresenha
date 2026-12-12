@@ -155,6 +155,7 @@ const pmsSchema = new Schema(
     penaltiesSaved: Number, // null quando a fonte não informa
     ownGoals: Number,
     cleanSheet: Boolean,
+    provisional: Boolean, // só lances ao vivo (API-Football) até a estatística completa chegar
     rating: Number,
     points: { type: Number, default: 0 },
     breakdown: [{ rule: String, label: String, qty: Number, points: Number, _id: false }],
