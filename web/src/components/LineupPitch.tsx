@@ -140,7 +140,7 @@ export function LineupPitch({ need, starters, captain, kit, live, disabled, onSl
                     ) : <Kit kit={kit} size={48} showSponsor={false} title={p.name} />}
                     {captain === p._id && <span className="absolute -left-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-flood text-[10px] font-black text-pitch-950">C</span>}
                     {p.club?.crest && <img src={p.club.crest} alt="" className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-white object-contain p-0.5" />}
-                    {live && <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 rounded bg-pitch-950/90 px-1.5 text-[11px] font-bold text-flood">{pts(live[p._id] ?? 0)}</span>}
+                    {live && <span className={`absolute -bottom-2 left-1/2 -translate-x-1/2 rounded bg-pitch-950/90 px-1.5 text-[11px] font-bold ${(live[p._id] ?? 0) < 0 ? 'text-coral' : 'text-flood'}`}>{pts(live[p._id] ?? 0)}</span>}
                   </div>
                   <div className="mt-1 max-w-full truncate rounded bg-pitch-950/85 px-1.5 text-[10px] font-semibold leading-4 sm:text-[11px]">{p.name}</div>
                 </>
@@ -212,7 +212,7 @@ export function BenchRow({ bench, kit, disabled, onSlot, live }: {
                   {p.photo
                     ? <Img src={p.photo} alt={p.name} className="h-11 w-11 rounded-full bg-pitch-800 object-cover object-top ring-2 ring-white/15 group-hover:ring-flood" fallback={<Kit kit={kit} size={36} showSponsor={false} />} />
                     : <Kit kit={kit} size={44} showSponsor={false} title={p.name} />}
-                  {live && <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded bg-pitch-950/90 px-1 text-[10px] font-bold text-flood">{pts(live[p._id] ?? 0)}</span>}
+                  {live && <span className={`absolute -bottom-1 left-1/2 -translate-x-1/2 rounded bg-pitch-950/90 px-1 text-[10px] font-bold ${(live[p._id] ?? 0) < 0 ? 'text-coral' : 'text-flood'}`}>{pts(live[p._id] ?? 0)}</span>}
                 </div>
               ) : (
                 <span className="grid h-11 w-11 place-items-center rounded-full border-2 border-dashed border-white/30 text-white/70 transition group-hover:border-flood group-hover:text-flood group-focus-visible:border-flood">

@@ -23,7 +23,7 @@ export function RodadaScore({ view, live }: { view: any; live?: boolean }) {
           <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-mute">Rodada {view.rodada.number} · {live ? 'parcial ao vivo' : 'final'}</div>
           {live && <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-mute"><span className="h-2 w-2 animate-pulse rounded-full bg-flood" aria-hidden />gols e cartões ao vivo a cada ~4 min</div>}
         </div>
-        <div className="text-right"><div className="text-[11px] uppercase tracking-wide text-mute">Total</div><div className="h-display text-3xl text-flood">{pts(l.points)}</div></div>
+        <div className="text-right"><div className="text-[11px] uppercase tracking-wide text-mute">Total</div><div className={`h-display text-3xl ${l.points < 0 ? 'text-coral' : 'text-flood'}`}>{pts(l.points)}</div></div>
       </div>
       <ul className="divide-y divide-white/6">
         {rows.map((e: any) => (
