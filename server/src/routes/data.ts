@@ -172,7 +172,10 @@ r.get('/rodadas/:number/jogadores', ah(async (req, res) => {
   const rows = await PlayerMatchStat.aggregate([
     { $match: { kickoff: { $gte: rodada.start, $lte: rodada.end }, minutes: { $gt: 0 } } },
     { $group: { _id: '$player', points: { $sum: '$points' }, minutes: { $sum: '$minutes' }, goals: { $sum: '$goals' }, assists: { $sum: '$assists' }, yellow: { $sum: '$yellow' }, red: { $sum: '$red' } } },
-    { $setWindowFields: { sortBy: { points: -1, minutes: -1 }, output: { rank: { $documentNumber: {} } } } },
+    { $sort: { points: -1, minutes: -1 } },
+    { $group: { _id: null, all: { $push: '$$ROOT' } } },
+    { $unwind: { path: '$all', includeArrayIndex: 'idx' } },
+    { $replaceRoot: { newRoot: { $mergeObjects: ['$all', { rank: { $add: ['$idx', 1] } }] } } },
     ...(q ? [] : [{ $limit: limit }]),
     { $lookup: { from: 'players', localField: '_id', foreignField: '_id', as: 'p' } },
     { $unwind: '$p' },
