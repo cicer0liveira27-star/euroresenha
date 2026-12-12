@@ -13,6 +13,7 @@ import leagues from './routes/leagues.js';
 import rankings from './routes/rankings.js';
 import team from './routes/team.js';
 import teams from './routes/teams.js';
+import push from './routes/push.js';
 import cron from './routes/cron.js';
 
 export function createApp() {
@@ -43,6 +44,7 @@ export function createApp() {
   app.use('/api', data);
   app.use('/api/team', team);
   app.use('/api/teams', teams);
+  app.use('/api/push', push);
   app.use('/api/leagues', leagues);
   app.use('/api/rankings', rankings);
   app.use('/api/admin', admin);

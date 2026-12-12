@@ -161,6 +161,24 @@ r.get('/rodadas', ah(async (_req, res) => {
   res.json(await Rodada.find().sort({ number: 1 }).lean());
 }));
 
+/** Todos os jogadores que entraram em campo na rodada, da maior para a menor pontuação. */
+r.get('/rodadas/:number/jogadores', ah(async (req, res) => {
+  const rodada = await Rodada.findOne({ number: Number(req.params.number) }).lean();
+  if (!rodada) return res.status(404).json({ error: 'Rodada não encontrada.' });
+  const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 300));
+  const rows = await PlayerMatchStat.aggregate([
+    { $match: { kickoff: { $gte: rodada.start, $lte: rodada.end }, minutes: { $gt: 0 } } },
+    { $group: { _id: '$player', points: { $sum: '$points' }, minutes: { $sum: '$minutes' }, goals: { $sum: '$goals' }, assists: { $sum: '$assists' }, yellow: { $sum: '$yellow' }, red: { $sum: '$red' } } },
+    { $sort: { points: -1, minutes: -1 } },
+    { $limit: limit },
+    { $lookup: { from: 'players', localField: '_id', foreignField: '_id', as: 'p' } },
+    { $unwind: '$p' },
+    { $lookup: { from: 'clubs', localField: 'p.club', foreignField: '_id', as: 'c' } },
+    { $project: { points: { $round: ['$points', 1] }, minutes: 1, goals: 1, assists: 1, yellow: 1, red: 1, name: '$p.name', position: '$p.position', photo: '$p.photo', club: { $first: { $map: { input: '$c', as: 'x', in: { name: '$$x.name', shortName: '$$x.shortName', crest: '$$x.crest' } } } } } },
+  ]);
+  res.json({ rodada: { number: rodada.number, status: rodada.status }, items: rows });
+}));
+
 r.get('/rodadas/:number/destaques', ah(async (req, res) => {
   const rd = await Rodada.findOne({ number: Number(req.params.number) }).lean();
   if (!rd) return res.status(404).json({ error: 'Rodada não encontrada.' });

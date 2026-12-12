@@ -182,6 +182,22 @@ const coachSchema = new Schema(
 );
 export const Coach = mongoose.model('Coach', coachSchema);
 
+// ---------- Notificações push (Web Push) ----------
+const pushSubSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: 'User', index: true, required: true },
+    endpoint: { type: String, required: true, unique: true },
+    keys: { p256dh: String, auth: String },
+    userAgent: String,
+  },
+  { timestamps: true },
+);
+export const PushSubscription = mongoose.model('PushSubscription', pushSubSchema);
+
+/** Evita mandar o mesmo alerta duas vezes (jogo + jogador + time). */
+const notifyLogSchema = new Schema({ key: { type: String, unique: true, required: true } }, { timestamps: true });
+export const NotifyLog = mongoose.model('NotifyLog', notifyLogSchema);
+
 // ---------- Rodadas do EuroResenha ----------
 const rodadaSchema = new Schema(
   {

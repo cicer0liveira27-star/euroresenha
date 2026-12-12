@@ -9,6 +9,8 @@ import { benchFromTeam, type Bench } from '../lib/lineup';
 import { SlotPicker } from '../components/SlotPicker';
 import { CoachPicker } from '../components/CoachPicker';
 import { RodadaScore } from '../components/RodadaScore';
+import { RodadaPlayers } from '../components/RodadaPlayers';
+import { PushBanner } from '../components/PushBanner';
 import { Kit } from '../components/Kit';
 import { KitEditor } from '../components/KitEditor';
 import { DEFAULT_KIT, type Kit as KitT } from '../lib/kit';
@@ -68,11 +70,13 @@ export default function MeuTime() {
   const [slot, setSlot] = useState<Slot | null>(null);
   const [saving, setSaving] = useState(false);
   const [coachOpen, setCoachOpen] = useState(false);
+  const [tab, setTab] = useState<'meu' | 'todos'>('meu');
+  const [tick, setTick] = useState(0);
 
   // rodada em andamento: recarrega a parcial a cada minuto
   useEffect(() => {
     if (!data?.rodadaAoVivo) return;
-    const t = setInterval(reload, 60_000);
+    const t = setInterval(() => { reload(); setTick((n) => n + 1); }, 60_000);
     return () => clearInterval(t);
   }, [data?.rodadaAoVivo, reload]);
 
@@ -186,11 +190,12 @@ export default function MeuTime() {
           <p className="text-sm text-mute">{marketOpen ? `Mercado aberto${data.nextRodada?.lockAt ? ` · fecha ${dt(data.nextRodada.lockAt)}` : ''}` : 'Mercado fechado — rodada em andamento'}</p></div>
         <Link to="/mercado" className="btn-primary">Ir ao mercado</Link>
       </div>
+      <PushBanner />
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Pontos totais" value={pts(team.totalPoints)} accent />
         <Stat label="Parcial da rodada" value={data.livePoints != null ? pts(data.livePoints) : '—'} />
         <Stat label="Saldo" value={cr(team.budget)} />
-        <Stat label="Elenco" value={`${squad.length}/${maxPlayers}`} />
+        <Stat label="Comprados" value={`${squad.length}/${maxPlayers}`} />
       </div>
 
       <div className="grid gap-6">
@@ -216,8 +221,15 @@ export default function MeuTime() {
           {validation && !validation.ok && starters.length > 0 && <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-coral">{validation.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
         </Section>
         {data.rodadaAoVivo && (
-          <Section title="Pontuação da rodada" kicker="Seus jogadores na rodada em andamento">
-            <RodadaScore view={data.rodadaAoVivo} live />
+          <Section title="Pontuação da rodada" kicker={`Rodada ${data.rodadaAoVivo.rodada.number} em andamento`} action={
+            <div role="tablist" className="flex rounded-full bg-white/5 p-1 text-xs font-semibold">
+              {(['meu', 'todos'] as const).map((k) => (
+                <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-full px-3 py-1.5 ${tab === k ? 'bg-flood text-pitch-950' : 'text-mute'}`}>{k === 'meu' ? 'Meu time' : 'Todos os jogadores'}</button>
+              ))}
+            </div>}>
+            {tab === 'meu'
+              ? <RodadaScore view={data.rodadaAoVivo} live />
+              : <RodadaPlayers rodada={data.rodadaAoVivo.rodada.number} mine={new Set((data.rodadaAoVivo.lineup?.players ?? []).map((e: any) => e.player))} tick={tick} />}
           </Section>
         )}
         <Section title="Fora da escalação" kicker={`${free.length} no elenco sem vaga`}>

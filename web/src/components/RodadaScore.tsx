@@ -13,7 +13,8 @@ const FULL: Record<string, string> = { GOL: 'GOL', ZAG: 'ZAG', LAT: 'LAT', MEI: 
 export function RodadaScore({ view, live }: { view: any; live?: boolean }) {
   const l = view?.lineup;
   if (!l) return <p className="card p-4 text-sm text-mute">Este time não tinha escalação válida na rodada {view?.rodada?.number ?? ''}.</p>;
-  const rows = [...l.players].sort((a: any, b: any) => ORDER.indexOf(a.info?.position) - ORDER.indexOf(b.info?.position));
+  // da maior para a menor pontuação
+  const rows = [...l.players].sort((a: any, b: any) => (b.points ?? 0) - (a.points ?? 0) || ORDER.indexOf(a.info?.position) - ORDER.indexOf(b.info?.position));
   return (
     <div className="card overflow-hidden">
       <div className="flex items-center justify-between border-b border-white/8 px-4 py-3">

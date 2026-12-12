@@ -9,6 +9,7 @@ import { getGameConfig } from './gameConfig.js';
 import { upsertClub, upsertMatch, upsertPlayerFromLine, upsertSquadPlayer } from './linking.js';
 import { refreshCoaches, upsertCoach } from './coaches.js';
 import { applyPosition } from './positions.js';
+import { notifyMatchEvents } from './push.js';
 import { nameSimilarity, normalizeName } from '../utils/names.js';
 import { recomputePlayerSeason, ensureInitialPrices, expireInjuries } from './players.js';
 import { rebuildRodadas } from './rodadas.js';
@@ -269,6 +270,13 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
           match.statsSyncedAt = new Date();
           await match.save();
           run.inc('partidasProcessadas');
+          // alerta de gol/assistência/cartão para quem tem os jogadores na escalação
+          try {
+            const n = await notifyMatchEvents(match._id);
+            if (n.sent) run.inc('notificacoes', n.sent);
+          } catch (e) {
+            run.err(e, `notificações da partida ${match.externalIds?.highlightly}`);
+          }
         } catch (e) {
           if (e instanceof QuotaExceededError || e instanceof MissingKeyError) throw e;
           run.err(e, `partida ${match.externalIds?.highlightly}`);
