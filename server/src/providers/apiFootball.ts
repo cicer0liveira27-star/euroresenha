@@ -27,7 +27,7 @@ export class ApiFootball {
   public requests = 0;
   constructor(
     private key = process.env.APIFOOTBALL_KEY,
-    private host = process.env.APIFOOTBALL_HOST || 'api-football-v1.p.rapidapi.com',
+    private host = process.env.APIFOOTBALL_HOST || 'v3.football.api-sports.io',
     private dailyLimit = Number(process.env.APIFOOTBALL_DAILY_LIMIT || 100),
     private fetcher: typeof fetch = fetch,
   ) {}
@@ -38,7 +38,8 @@ export class ApiFootball {
     await consumeDaily('api-football', this.dailyLimit);
     this.requests++;
     const direct = this.host === 'v3.football.api-sports.io';
-    const r = await this.fetcher(`https://${this.host}/v3${path}`, {
+    // direto: https://v3.football.api-sports.io/fixtures · RapidAPI: https://api-football-v1.p.rapidapi.com/v3/fixtures
+    const r = await this.fetcher(`https://${this.host}${direct ? '' : '/v3'}${path}`, {
       headers: direct ? { 'x-apisports-key': this.key } : { 'x-rapidapi-key': this.key, 'x-rapidapi-host': this.host },
     });
     const body: any = await r.json().catch(() => ({}));
