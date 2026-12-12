@@ -8,7 +8,7 @@ export function RodadaPlayers({ rodada, mine, tick }: { rodada: number; mine?: S
   const { data, loading } = useApi(`/rodadas/${rodada}/jogadores`, { limit: 300, tick });
   const items: any[] = data?.items ?? [];
   if (loading && !data) return <p className="card p-4 text-sm text-mute">Carregando…</p>;
-  if (!items.length) return <p className="card p-4 text-sm text-mute">Nenhum jogo desta rodada foi apurado ainda. Os pontos entram logo depois que cada jogo termina.</p>;
+  if (!items.length) return <p className="card p-4 text-sm text-mute">Nenhum jogo desta rodada foi lido ainda. Os pontos parciais entram perto do intervalo e do fim de cada jogo, e o final logo depois do apito.</p>;
   return (
     <ol className="card divide-y divide-white/6">
       {items.map((p, i) => (

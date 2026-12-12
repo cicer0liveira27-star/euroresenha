@@ -184,17 +184,20 @@ export async function syncStatsMatches(trigger: Trigger = 'manual') {
 }
 
 /** 3) Estatísticas individuais das partidas encerradas (box-score + gols contra). Mais recentes primeiro. */
-export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 40, withOwnGoals = true) {
-  return guarded('estatisticas', async () => {
+export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 40, withOwnGoals = true, liveMatchIds?: unknown[]) {
+  return guarded(liveMatchIds ? 'parcial-ao-vivo' : 'estatisticas', async () => {
     const provider = getStatsProvider();
-    const run = new Run(provider.name, 'estatisticas', trigger);
+    const run = new Run(provider.name, liveMatchIds ? 'parcial-ao-vivo' : 'estatisticas', trigger);
     await run.start();
     const cfg = await getGameConfig();
     const touchedPlayers = new Set<string>();
     try {
-      const pending = await Match.find({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } })
-        .sort({ kickoff: -1 })
-        .limit(maxMatches);
+      // parcial: jogos em andamento escolhidos por quem chamou; final: encerrados ainda sem estatística
+      const pending = liveMatchIds
+        ? await Match.find({ _id: { $in: liveMatchIds }, 'externalIds.highlightly': { $exists: true } })
+        : await Match.find({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } })
+            .sort({ kickoff: -1 })
+            .limit(maxMatches);
       for (const match of pending) {
         try {
           const box = await provider.fetchBoxScore(match.externalIds!.highlightly!);
@@ -266,10 +269,16 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
               run.inc('linhasDeJogador');
             }
           }
-          match.statsStatus = 'ok';
-          match.statsSyncedAt = new Date();
+          if (liveMatchIds) {
+            // leitura parcial: o jogo segue pendente para a leitura final quando terminar
+            match.set('liveReads', ((match.get('liveReads') as number) ?? 0) + 1);
+            match.set('liveReadAt', new Date());
+          } else {
+            match.statsStatus = 'ok';
+            match.statsSyncedAt = new Date();
+          }
           await match.save();
-          run.inc('partidasProcessadas');
+          run.inc(liveMatchIds ? 'parciaisLidas' : 'partidasProcessadas');
           // alerta de gol/assistência/cartão para quem tem os jogadores na escalação
           try {
             const n = await notifyMatchEvents(match._id);
@@ -510,7 +519,7 @@ export async function refreshLiveRodada() {
   if (now < rodada.start.getTime() || now > rodada.end.getTime() + 12 * 3600 * 1000) return null;
   const last = await SyncLog.findOne({ operation: 'ao-vivo' }).sort({ startedAt: -1, createdAt: -1 }).lean();
   const lastAt = (last as any)?.startedAt ?? (last as any)?.createdAt;
-  if (lastAt && now - new Date(lastAt).getTime() < 10 * 60 * 1000) return null;
+  if (lastAt && now - new Date(lastAt).getTime() < 4 * 60 * 1000) return null; // placar a cada ~4 min
   const out: Record<string, unknown> = {};
   try {
     out.placar = await guarded('ao-vivo', async () => {
@@ -546,7 +555,26 @@ export async function refreshLiveRodada() {
   } catch {
     return null; // outra sincronização em andamento: tenta no próximo ciclo
   }
-  const pending = await Match.countDocuments({ kickoff: { $gte: rodada.start, $lte: rodada.end }, status: 'encerrado', statsStatus: 'pendente' });
+  const win = { kickoff: { $gte: rodada.start, $lte: rodada.end } };
+  const pending = await Match.countDocuments({ ...win, status: 'encerrado', statsStatus: 'pendente' });
   if (pending > 0) out.estatisticas = await syncMatchStats('automatico', 5).catch((e) => String(e));
+  // Parcial com o jogo rolando, dentro da cota grátis: até 2 leituras por jogo (perto do intervalo e
+  // perto do fim), sempre guardando 2 leituras por jogo que ainda vai terminar hoje (box-score + gols contra).
+  const limit = env.HIGHLIGHTLY_DAILY_LIMIT ?? 100;
+  const used = await usageToday('highlightly');
+  const dayEnd = new Date(); dayEnd.setUTCHours(23, 59, 59, 999);
+  const toFinish = await Match.countDocuments({ kickoff: { $gte: rodada.start, $lte: dayEnd }, statsStatus: 'pendente', status: { $in: ['agendado', 'ao_vivo', 'encerrado'] } });
+  let budget = limit - used - toFinish * 2;
+  if (budget > 0) {
+    const live = await Match.find({ ...win, status: 'ao_vivo', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } }).select('kickoff liveReads liveReadAt').lean();
+    const due = live.filter((m) => {
+      const mins = (now - new Date(m.kickoff!).getTime()) / 60000;
+      const reads = (m as any).liveReads ?? 0;
+      const since = (m as any).liveReadAt ? (now - new Date((m as any).liveReadAt).getTime()) / 60000 : Infinity;
+      return (reads === 0 && mins >= 40) || (reads === 1 && mins >= 80 && since >= 25);
+    });
+    const pick = due.slice(0, Math.max(0, budget)).map((m) => m._id);
+    if (pick.length) out.parcial = await syncMatchStats('automatico', pick.length, false, pick).catch((e) => String(e));
+  }
   return out;
 }

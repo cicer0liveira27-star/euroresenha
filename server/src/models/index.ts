@@ -118,6 +118,8 @@ const matchSchema = new Schema(
     externalIds: ext,
     statsStatus: { type: String, enum: ['pendente', 'ok', 'indisponivel'], default: 'pendente', index: true },
     statsSyncedAt: Date,
+    liveReads: { type: Number, default: 0 }, // leituras parciais do box-score com o jogo rolando
+    liveReadAt: Date,
   },
   { timestamps: true },
 );

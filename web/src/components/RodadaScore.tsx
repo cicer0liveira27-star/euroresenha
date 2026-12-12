@@ -20,7 +20,7 @@ export function RodadaScore({ view, live }: { view: any; live?: boolean }) {
       <div className="flex items-center justify-between border-b border-white/8 px-4 py-3">
         <div>
           <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-mute">Rodada {view.rodada.number} · {live ? 'parcial ao vivo' : 'final'}</div>
-          {live && <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-mute"><span className="h-2 w-2 animate-pulse rounded-full bg-flood" aria-hidden />atualiza sozinho a cada minuto</div>}
+          {live && <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-mute"><span className="h-2 w-2 animate-pulse rounded-full bg-flood" aria-hidden />parcial perto do intervalo e do fim de cada jogo</div>}
         </div>
         <div className="text-right"><div className="text-[11px] uppercase tracking-wide text-mute">Total</div><div className="h-display text-3xl text-flood">{pts(l.points)}</div></div>
       </div>

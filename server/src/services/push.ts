@@ -62,17 +62,32 @@ export async function notifyMatchEvents(matchId: Types.ObjectId) {
   for (const snap of snaps) {
     const s: any = snap;
     const inTeam = new Set([...snap.starters.map(String), ...Object.values(s.bench ?? {}).filter(Boolean).map(String)]);
-    const lines = rows.filter((r) => inTeam.has(String(r.player))).flatMap((r) => eventLines(players.get(String(r.player)) ?? 'jogador', r as any));
-    if (!lines.length) continue;
-    const key = `${matchId}:${snap.team}`;
-    try {
-      await NotifyLog.create({ key });
-    } catch {
-      continue; // já avisado
+    // cada lance vira uma chave (jogo + time + jogador + tipo + quantidade): a leitura parcial avisa o
+    // que já aconteceu e a leitura final avisa só o que for novo
+    const fresh: string[] = [];
+    for (const r of rows.filter((x) => inTeam.has(String(x.player)))) {
+      const name = players.get(String(r.player)) ?? 'jogador';
+      const red = (r.red ?? 0) > 0 || ((r as any).secondYellow ?? 0) > 0;
+      const evs: [string, number, string][] = [
+        ['gol', r.goals ?? 0, (r.goals ?? 0) > 1 ? `⚽ ${r.goals} gols de ${name}` : `⚽ Gol de ${name}`],
+        ['assist', r.assists ?? 0, (r.assists ?? 0) > 1 ? `🅰️ ${r.assists} assistências de ${name}` : `🅰️ Assistência de ${name}`],
+        ['vermelho', red ? 1 : 0, `🟥 Cartão vermelho para ${name}`],
+        ['amarelo', !red && (r.yellow ?? 0) > 0 ? 1 : 0, `🟨 Cartão amarelo para ${name}`],
+      ];
+      for (const [type, count, text] of evs) {
+        if (!count) continue;
+        try {
+          await NotifyLog.create({ key: `${matchId}:${snap.team}:${r.player}:${type}:${count}` });
+          fresh.push(text);
+        } catch {
+          /* já avisado */
+        }
+      }
     }
+    if (!fresh.length) continue;
     const team = await FantasyTeam.findById(snap.team).select('owner').lean();
     if (!team?.owner) continue;
-    sent += await sendToUser(team.owner, { title: lines.length === 1 ? lines[0] : `${lines.length} lances do seu time`, body: [lines.length > 1 ? lines.join('\n') : '', score].filter(Boolean).join('\n'), url: '/meu-time', tag: `jogo-${matchId}` });
+    sent += await sendToUser(team.owner, { title: fresh.length === 1 ? fresh[0] : `${fresh.length} lances do seu time`, body: [fresh.length > 1 ? fresh.join('\n') : '', score].filter(Boolean).join('\n'), url: '/meu-time', tag: `jogo-${matchId}-${Date.now()}` });
   }
   return { sent };
 }
