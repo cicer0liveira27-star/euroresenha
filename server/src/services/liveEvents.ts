@@ -44,6 +44,8 @@ export async function refreshApiFootballLive(rodada: { start?: Date | null; end?
   // ~40% da cota que sobra vai para placar/lances; o resto, para desarmes, faltas etc. dos jogos rolando
   const every = Math.min(15, Math.max(4, minutesLeft / Math.max(1, (quotaLeft - reserve) * 0.4)));
   const last = await SyncLog.findOne({ operation: 'lances-ao-vivo' }).sort({ createdAt: -1 }).lean();
+  // conta suspensa/bloqueada na API-Football: não insiste (tenta de novo a cada 3 h)
+  if (last && /suspend|blocked|banned/i.test(String((last as any).message ?? '')) && now - new Date((last as any).createdAt).getTime() < 3 * 3600000) return null;
   if (last && now - new Date((last as any).createdAt).getTime() < every * 60000) return null;
   const ticksLeft = Math.max(1, Math.ceil(minutesLeft / every));
   const spare = quotaLeft - reserve - ticksLeft;
