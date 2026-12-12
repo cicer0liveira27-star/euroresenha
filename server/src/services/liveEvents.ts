@@ -36,10 +36,9 @@ export async function refreshApiFootballLive(rodada: { start?: Date | null; end?
   const minutesLeft = lastToday?.kickoff ? Math.max(0, (new Date(lastToday.kickoff).getTime() + 125 * 60000 - now) / 60000) : 0;
   const quotaLeft = Number(process.env.APIFOOTBALL_DAILY_LIMIT || 100) - (await usageToday('api-football'));
   if (quotaLeft <= 0) return null;
-  // Cota do dia: 1 leitura "ao vivo" por ciclo + 2 no fim de cada jogo de hoje (fechamento);
-  // o que sobra vai para a estatística de jogadores dos jogos rolando.
-  const toFinish = await Match.countDocuments({ kickoff: { $gte: new Date(now - 150 * 60000), $lte: dayEnd }, statsStatus: 'pendente' });
-  const reserve = toFinish * 2;
+  // Cota do dia: 1 leitura "ao vivo" por ciclo (placar, lances, SG/GS); o que sobrar vai para a
+  // estatística de jogadores. O fechamento de cada jogo fica com a Highlightly (cota própria).
+  const reserve = 0;
   const every = Math.min(15, Math.max(4, minutesLeft / Math.max(1, quotaLeft - reserve - 2)));
   const last = await SyncLog.findOne({ operation: 'lances-ao-vivo' }).sort({ createdAt: -1 }).lean();
   if (last && now - new Date((last as any).createdAt).getTime() < every * 60000) return null;
@@ -70,19 +69,6 @@ export async function refreshApiFootballLive(rodada: { start?: Date | null; end?
         await applyFixture(f, m, cfg, inc, false);
       } catch (e) {
         errors.push({ at: new Date(), message: e instanceof Error ? e.message : String(e), context: `${f.teams.home.name} x ${f.teams.away.name}` });
-      }
-    }
-    // Jogos que saíram da lista "ao vivo" (apito final): placar, lances e jogadores finais, e fecha.
-    const gone = await Match.find({ kickoff: win, statsStatus: 'pendente', 'externalIds.apiFootball': { $exists: true, $nin: [...liveMatches.keys()] } }).populate('home away', 'name shortName tla');
-    for (const m of gone) {
-      try {
-        const id = (m as any).externalIds.apiFootball as number;
-        const f = await af.fixtureById(id);
-        if (!f || !DONE.has(f.fixture.status.short)) { if (f) await applyFixture(f, m, cfg, inc, false); continue; }
-        f.players = await af.fixturePlayers(id);
-        await applyFixture(f, m, cfg, inc, true);
-      } catch (e) {
-        errors.push({ at: new Date(), message: e instanceof Error ? e.message : String(e), context: `fechamento ${m._id}` });
       }
     }
     await SyncLog.updateOne({ _id: log._id }, { $set: { status: errors.length ? 'parcial' : 'ok', summary, errors, requests: af.requests, finishedAt: new Date() } });
