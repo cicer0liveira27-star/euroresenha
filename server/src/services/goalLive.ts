@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 import { Match, Player, PlayerMatchStat, SyncLog } from '../models/index.js';
-import { GOAL_LEAGUES, GoalApi, goalPlayerLines, type GoalFixture } from '../providers/goalApi.js';
+import { GOAL_LEAGUES, GoalApi, eventTally, goalPlayerLines, type GoalFixture } from '../providers/goalApi.js';
 import { usageToday } from '../providers/http.js';
 import { scoreLine } from '../scoring/engine.js';
 import { getGameConfig } from './gameConfig.js';
@@ -28,18 +28,20 @@ export async function refreshGoalApiLive(rodada: { start?: Date | null; end?: Da
     leagueKey: { $in: Object.keys(GOAL_LEAGUES) },
   }).populate('home away', 'name shortName tla');
   // em jogo (ou começou há < 2h15) e encerrados sem leitura final
-  const live = matches.filter((m: any) => now - m.kickoff.getTime() < 135 * 60000 && m.status !== 'encerrado' || (m.status === 'ao_vivo'));
-  const finals = matches.filter((m: any) => m.status === 'encerrado' && now - m.kickoff.getTime() >= 110 * 60000 && !m.goalFinalReadAt);
+  // A estatística de jogador da GOAL API às vezes atrasa: o jogo só fecha quando ela chega ao fim
+  // (algum jogador com 85+ min); até 4h depois do início continua sendo lido.
+  const live = matches.filter((m: any) => !m.goalFinalReadAt && (m.status === 'ao_vivo' || (now - m.kickoff.getTime() < 240 * 60000 && now >= m.kickoff.getTime())));
+  const finals = live.filter((m: any) => m.status === 'encerrado' && now - m.kickoff.getTime() >= 110 * 60000);
   if (!live.length && !finals.length) return null;
 
   const quotaLeft = LIMIT() - (await usageToday('goal-api'));
-  if (quotaLeft <= finals.length * 2 + 5) return null;
+  if (quotaLeft <= 5) return null;
   const dayEnd = new Date(now); dayEnd.setUTCHours(23, 59, 59, 999);
   const lastToday = await Match.findOne({ kickoff: { $gte: new Date(now - 135 * 60000), $lte: dayEnd } }).sort({ kickoff: -1 }).select('kickoff').lean();
   const minutesLeft = lastToday?.kickoff ? Math.max(15, (new Date(lastToday.kickoff).getTime() + 125 * 60000 - now) / 60000) : 15;
   // custo por ciclo ≈ 1,2 requisição por jogo rolando; jogos de hoje que ainda vão começar entram na conta
   const upcoming = await Match.countDocuments({ kickoff: { $gt: new Date(now), $lte: dayEnd }, leagueKey: { $in: Object.keys(GOAL_LEAGUES) } });
-  const perTick = Math.max(1, live.length * 1.2);
+  const perTick = Math.max(1, live.length * 2);
   const budget = quotaLeft - finals.length * 2 - upcoming * 6;
   const every = Math.min(15, Math.max(3, (minutesLeft * perTick) / Math.max(1, budget)));
   const last = await SyncLog.findOne({ operation: 'estatisticas-ao-vivo' }).sort({ createdAt: -1 }).lean();
@@ -70,19 +72,16 @@ export async function refreshGoalApiLive(rodada: { start?: Date | null; end?: Da
       const id = await fixtureId(m);
       if (!id) continue;
       const final = finals.includes(m);
+      const pools = new Map<string, any[]>();
       const stats = await api.playerStats(id);
-      if (!stats.home.length && !stats.away.length) { inc('jogosSemEstatisticaAinda'); continue; }
-      // gols: lidos quando o placar muda (e na leitura final), para SG/GS e gol contra
-      const scoreKey = m.score ? `${m.score.home}-${m.score.away}` : '';
-      let events = null;
-      if (final || scoreKey !== (m.goalEventsScore ?? '0-0')) {
-        events = await api.events(id);
-        m.goalEventsScore = scoreKey;
-      }
+      // lances (gols e assistências) a cada ciclo: chegam antes da estatística de jogador
+      const events = await api.events(id);
+      const maxMin = Math.max(0, ...[...stats.home, ...stats.away].map((p) => Number(p.minutesPlayed) || 0));
+      if (!stats.home.length && !stats.away.length) inc('jogosSemEstatisticaAinda');
+      const complete = maxMin >= 85;
       const t = (now - m.kickoff.getTime()) / 60000;
       const elapsed = Math.min(120, Math.max(1, t <= 47 ? t : t <= 62 ? 45 : t - 15)); // desconta o intervalo
       const lines = goalPlayerLines(stats, events, elapsed);
-      const pools = new Map<string, any[]>();
       for (const l of lines) {
         const clubId = (l.side === 'home' ? m.home : m.away)._id as Types.ObjectId;
         if (!pools.has(String(clubId))) pools.set(String(clubId), await Player.find({ club: clubId, active: true }).select('name fullName position birthDate externalIds').lean());
@@ -98,13 +97,28 @@ export async function refreshGoalApiLive(rodada: { start?: Date | null; end?: Da
         const { points, breakdown } = scoreLine(line, cfg.scoring);
         await PlayerMatchStat.updateOne(
           { player: p._id, match: m._id },
-          { $set: { ...line, club: clubId, leagueKey: m.leagueKey, kickoff: m.kickoff, points, breakdown, provisional: !final } },
+          { $set: { ...line, club: clubId, leagueKey: m.leagueKey, kickoff: m.kickoff, points, breakdown, provisional: !(final && complete) } },
           { upsert: true },
         );
         inc('jogadoresAtualizados');
       }
       m.goalStatsReadAt = new Date();
-      if (final) {
+      // lances: garante gols e assistências mesmo com a estatística de jogador atrasada
+      for (const t of eventTally(events)) {
+        const clubId = (t.side === 'home' ? m.home : m.away)._id as Types.ObjectId;
+        if (!pools.has(String(clubId))) pools.set(String(clubId), await Player.find({ club: clubId, active: true }).select('name fullName position birthDate externalIds').lean());
+        const p = pools.get(String(clubId))!.find((x) => samePerson(x, { name: t.name }));
+        if (!p) { inc('jogadoresNaoEncontrados'); continue; }
+        const prev: any = await PlayerMatchStat.findOne({ player: p._id, match: m._id }).lean();
+        if (prev && (prev.goals ?? 0) >= t.goals && (prev.assists ?? 0) >= t.assists) continue;
+        const { _id, __v, createdAt, updatedAt, breakdown: _b, points: _p, ...rest } = prev ?? ({} as any);
+        const line: any = { ...rest, position: rest.position ?? p.position, minutes: Math.max(rest.minutes ?? 0, 1), goals: Math.max(rest.goals ?? 0, t.goals), assists: Math.max(rest.assists ?? 0, t.assists) };
+        const { points, breakdown } = scoreLine(line, cfg.scoring);
+        await PlayerMatchStat.updateOne({ player: p._id, match: m._id }, { $set: { ...line, player: p._id, match: m._id, club: clubId, leagueKey: m.leagueKey, kickoff: m.kickoff, points, breakdown, provisional: true } }, { upsert: true });
+        inc('lancesGravados');
+      }
+      if (final && !complete) inc('jogosAguardandoEstatisticaFinal');
+      if (final && complete) {
         // leitura final feita; a Highlightly ainda passa para completar as faltas sofridas e fecha o jogo
         m.goalFinalReadAt = new Date();
         m.statsSource = 'goal-api';

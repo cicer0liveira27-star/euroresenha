@@ -32,7 +32,7 @@ export interface GoalPlayerStat {
   saves?: string | null; yellowCards?: string | null; redCards?: string | null; penMiss?: string | null; penSave?: string | null;
   penCommitted?: string | null; penWon?: string | null; hitWoodwork?: string | null;
 }
-export interface GoalEvent { time?: string; timeNum?: number; type?: string; homeScorer?: string | null; awayScorer?: string | null; score?: string | null }
+export interface GoalEvent { time?: string; timeNum?: number; type?: string; homeScorer?: string | null; awayScorer?: string | null; homeAssist?: string | null; awayAssist?: string | null; score?: string | null }
 
 export class GoalApi {
   public requests = 0;
@@ -145,4 +145,21 @@ export function goalPlayerLines(stats: { home: GoalPlayerStat[]; away: GoalPlaye
     }
   }
   return out;
+}
+
+/** Gols e assistências de cada jogador pelos lances (chegam antes da estatística de jogador). */
+export function eventTally(events: GoalEvent[]) {
+  const out = new Map<string, { side: 'home' | 'away'; name: string; goals: number; assists: number }>();
+  const add = (side: 'home' | 'away', name: string | null | undefined, k: 'goals' | 'assists') => {
+    if (!name || /\(o\.?g\.?\)/i.test(name)) return;
+    const key = `${side}|${name}`;
+    const t = out.get(key) ?? { side, name, goals: 0, assists: 0 };
+    t[k]++; out.set(key, t);
+  };
+  for (const e of events) {
+    if ((e.type ?? '').toUpperCase() !== 'GOAL') continue;
+    add('home', e.homeScorer, 'goals'); add('home', e.homeAssist, 'assists');
+    add('away', e.awayScorer, 'goals'); add('away', e.awayAssist, 'assists');
+  }
+  return [...out.values()];
 }
