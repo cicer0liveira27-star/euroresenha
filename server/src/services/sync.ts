@@ -594,12 +594,11 @@ export async function refreshLiveRodada() {
   const win = { kickoff: { $gte: rodada.start, $lte: rodada.end } };
   const pending = await Match.countDocuments({ ...win, status: 'encerrado', statsStatus: 'pendente' });
   if (pending > 0) out.estatisticas = await syncMatchStats('automatico', 5).catch((e) => String(e));
-  // Parcial com o jogo rolando, dentro da cota grátis: até 2 leituras por jogo (perto do intervalo e
-  // perto do fim), sempre guardando 2 leituras por jogo que ainda vai terminar hoje (box-score + gols contra).
+  // Parcial com o jogo rolando, dentro da cota grátis: até 3 leituras por jogo, sempre guardando 2 leituras por jogo que ainda vai terminar hoje (box-score + gols contra).
   const limit = env.HIGHLIGHTLY_DAILY_LIMIT ?? 100;
   const used = await usageToday('highlightly');
   const dayEnd = new Date(); dayEnd.setUTCHours(23, 59, 59, 999);
-  const toFinish = await Match.countDocuments({ kickoff: { $gte: rodada.start, $lte: dayEnd }, statsStatus: 'pendente', status: { $in: ['agendado', 'ao_vivo', 'encerrado'] } });
+  const toFinish = await Match.countDocuments({ kickoff: { $gte: new Date(Math.max(rodada.start.getTime(), now - 36 * 3600000)), $lte: dayEnd }, statsStatus: 'pendente', status: { $in: ['agendado', 'ao_vivo', 'encerrado'] } });
   let budget = limit - used - toFinish * 2;
   if (budget > 0) {
     const live = await Match.find({ ...win, status: 'ao_vivo', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } }).select('kickoff liveReads liveReadAt').lean();
@@ -607,8 +606,9 @@ export async function refreshLiveRodada() {
       const mins = (now - new Date(m.kickoff!).getTime()) / 60000;
       const reads = (m as any).liveReads ?? 0;
       const since = (m as any).liveReadAt ? (now - new Date((m as any).liveReadAt).getTime()) / 60000 : Infinity;
-      return (reads === 0 && mins >= 40) || (reads === 1 && mins >= 80 && since >= 25);
-    });
+      // até 3 leituras por jogo: ~30, ~55 e ~80 min de jogo, com 20+ min entre elas
+      return (reads === 0 && mins >= 30) || (reads === 1 && mins >= 70 && since >= 20) || (reads === 2 && mins >= 100 && since >= 20);
+    }).sort((a: any, b: any) => (a.liveReads ?? 0) - (b.liveReads ?? 0));
     const pick = due.slice(0, Math.max(0, budget)).map((m) => m._id);
     if (pick.length) out.parcial = await syncMatchStats('automatico', pick.length, false, pick).catch((e) => String(e));
   }

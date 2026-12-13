@@ -89,7 +89,9 @@ export async function refreshGoalApiLive(rodada: { start?: Date | null; end?: Da
         const p = pool.find((x: any) => l.playerId && x.externalIds?.goalApi === l.playerId) ?? pool.find((x) => samePerson(x, { name: l.name }));
         if (!p) { inc('jogadoresNaoEncontrados'); continue; }
         if (l.playerId && (p as any).externalIds?.goalApi !== l.playerId) await Player.updateOne({ _id: p._id }, { $set: { 'externalIds.goalApi': l.playerId } });
-        const prev: any = events ? null : await PlayerMatchStat.findOne({ player: p._id, match: m._id }).select('goalsConceded cleanSheet').lean();
+        const prev: any = await PlayerMatchStat.findOne({ player: p._id, match: m._id }).select('goalsConceded cleanSheet minutes provisional').lean();
+        // linha mais nova (ex.: leitura parcial da Highlightly) não é trocada por dado atrasado da GOAL API
+        if (prev?.provisional && (prev.minutes ?? 0) > l.line.minutes + 2 && !(final && complete)) { inc('linhasMaisNovasMantidas'); continue; }
         // sem leitura de gols neste ciclo: mantém SG/GS já calculados
         const line: any = { ...l.line, position: p.position };
         if (!events && prev) { line.goalsConceded = prev.goalsConceded; line.cleanSheet = prev.cleanSheet; }
