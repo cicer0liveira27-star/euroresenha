@@ -32,7 +32,7 @@ r.get('/meta', ah(async (_req, res) => {
     lastStatsSync: lastStats?.finishedAt ?? null,
     counts: { players: counts[0], clubs: counts[1], matches: counts[2] },
     rules: { initialBudget: cfg.initialBudget, squad: cfg.squad, formations: cfg.formations, captainMultiplier: cfg.captainMultiplier },
-    attribution: ['Football data provided by the Football-Data.org API', 'Dados de jogadores e estatísticas: Highlightly'],
+    attribution: ['Football data provided by the Football-Data.org API', 'Dados de jogadores e estatísticas: GOAL API e Highlightly'],
     providers: { calendar: env.CALENDAR_PROVIDER, stats: env.STATS_PROVIDER },
   });
 }));
