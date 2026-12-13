@@ -65,7 +65,20 @@ function SideLink({ n }: { n: NavItem }) {
   );
 }
 
+/**
+ * Enquanto alguém está com o app aberto, a cada 2 min ele cutuca a atualização da rodada
+ * (o servidor respeita o próprio intervalo e a cota; chamadas a mais não gastam nada).
+ */
+function useLivePulse() {
+  useEffect(() => {
+    const ping = () => { if (document.visibilityState === 'visible') fetch('/api/cron/live').catch(() => {}); };
+    const t = setInterval(ping, 120000);
+    return () => clearInterval(t);
+  }, []);
+}
+
 export function Layout() {
+  useLivePulse();
   const { user, logout } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
