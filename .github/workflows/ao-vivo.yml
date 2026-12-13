@@ -1,0 +1,12 @@
+name: Pulso do ao vivo
+# A cada 5 min chama o EuroResenha para atualizar placares, estatísticas e alertas da rodada.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: curl -fsS --max-time 280 https://euroresenha.vercel.app/api/cron/live || true
