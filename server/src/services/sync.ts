@@ -185,6 +185,15 @@ export async function syncStatsMatches(trigger: Trigger = 'manual') {
 }
 
 /** 3) Estatísticas individuais das partidas encerradas (box-score + gols contra). Mais recentes primeiro. */
+/**
+ * Só interessam ao jogo as partidas a partir da primeira rodada escalada: jogos anteriores não
+ * gastam a cota da Highlightly (havia centenas na fila consumindo as leituras do dia).
+ */
+async function statsSince(): Promise<Date> {
+  const first = await Rodada.findOne({ status: { $in: ['fechada', 'pontuada'] } }).sort({ number: 1 }).select('start').lean();
+  return first?.start ?? new Date(Date.now() - 7 * 86400000);
+}
+
 export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 40, withOwnGoals = true, liveMatchIds?: unknown[]) {
   return guarded(liveMatchIds ? 'parcial-ao-vivo' : 'estatisticas', async () => {
     const provider = getStatsProvider();
@@ -192,11 +201,18 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
     await run.start();
     const cfg = await getGameConfig();
     const touchedPlayers = new Set<string>();
+    if (!liveMatchIds && trigger === 'manual') {
+      // botão do admin: guarda 2 leituras para cada jogo da rodada que ainda vai acabar hoje
+      const dayEnd = new Date(); dayEnd.setUTCHours(23, 59, 59, 999);
+      const toFinish = await Match.countDocuments({ kickoff: { $gte: new Date(Date.now() - 3 * 3600000), $lte: dayEnd }, statsStatus: 'pendente' });
+      const left = (env.HIGHLIGHTLY_DAILY_LIMIT ?? 100) - (await usageToday('highlightly'));
+      maxMatches = Math.max(0, Math.min(maxMatches, Math.floor((left - toFinish * 2) / 2)));
+    }
     try {
       // parcial: jogos em andamento escolhidos por quem chamou; final: encerrados ainda sem estatística
       const pending = liveMatchIds
         ? await Match.find({ _id: { $in: liveMatchIds }, 'externalIds.highlightly': { $exists: true } })
-        : await Match.find({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } })
+        : await Match.find({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true }, kickoff: { $gte: await statsSince() } })
             .sort({ kickoff: -1 })
             .limit(maxMatches);
       for (const match of pending) {
@@ -293,7 +309,7 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
           run.err(e, `partida ${match.externalIds?.highlightly}`);
         }
       }
-      run.summary.partidasPendentesRestantes = await Match.countDocuments({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } });
+      run.summary.partidasPendentesRestantes = await Match.countDocuments({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true }, kickoff: { $gte: await statsSince() } });
       return await run.finish(provider.requests);
     } catch (e) {
       run.err(e, 'geral');
