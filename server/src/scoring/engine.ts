@@ -22,6 +22,7 @@ export interface StatLine {
   penaltiesMissed?: number | null;
   penaltiesSaved?: number | null;
   penaltiesWon?: number | null;
+  shotsPost?: number | null;
   penaltiesCommitted?: number | null;
   ownGoals?: number;
   cleanSheet?: boolean;
@@ -72,8 +73,7 @@ export function scoreLine(s: StatLine, rules: ScoringRule[]): { points: number; 
       case 'offside': if (s.offsides != null) add(r, s.offsides, s.offsides * v); break;
       case 'penaltyWon': if (s.penaltiesWon != null) add(r, s.penaltiesWon, s.penaltiesWon * v); break;
       case 'penaltyCommitted': if (s.penaltiesCommitted != null) add(r, s.penaltiesCommitted, s.penaltiesCommitted * v); break;
-      // sem dado na fonte (fica na tabela para quando houver): bola na trave
-      case 'shotPost': break;
+      case 'shotPost': if (s.shotsPost != null) add(r, s.shotsPost, s.shotsPost * v); break;
       case 'goalsConceded': if (s.goalsConceded != null) { const q = Math.floor(s.goalsConceded / per); add(r, s.goalsConceded, q * v); } break;
       case 'penaltySaved': if (s.penaltiesSaved != null) add(r, s.penaltiesSaved, s.penaltiesSaved * v); break;
       case 'penaltyMissed': if (s.penaltiesMissed != null) add(r, s.penaltiesMissed, s.penaltiesMissed * v); break;

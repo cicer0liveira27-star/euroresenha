@@ -11,6 +11,7 @@ import { refreshCoaches, upsertCoach } from './coaches.js';
 import { applyPosition } from './positions.js';
 import { notifyMatchEvents } from './push.js';
 import { refreshApiFootballLive } from './liveEvents.js';
+import { refreshGoalApiLive } from './goalLive.js';
 import { nameSimilarity, normalizeName } from '../utils/names.js';
 import { recomputePlayerSeason, ensureInitialPrices, expireInjuries } from './players.js';
 import { rebuildRodadas } from './rodadas.js';
@@ -536,7 +537,10 @@ export async function refreshLiveRodada() {
   const now = Date.now();
   if (now < rodada.start.getTime() || now > rodada.end.getTime() + 12 * 3600 * 1000) return null;
   // lances ao vivo (API-Football): tem o seu próprio intervalo e a sua própria cota
-  const lances = await refreshApiFootballLive(rodada).catch(() => null);
+  // estatística ao vivo: GOAL API (todos os scouts); API-Football fica de reserva se configurada
+  const lances = process.env.GOALAPI_KEY
+    ? await refreshGoalApiLive(rodada).catch((e) => { console.error('[goal-api]', e); return null; })
+    : await refreshApiFootballLive(rodada).catch(() => null);
   const last = await SyncLog.findOne({ operation: 'ao-vivo' }).sort({ startedAt: -1, createdAt: -1 }).lean();
   const lastAt = (last as any)?.startedAt ?? (last as any)?.createdAt;
   if (lastAt && now - new Date(lastAt).getTime() < 4 * 60 * 1000) return null; // placar a cada ~4 min

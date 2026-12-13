@@ -12,7 +12,7 @@ const LIVE = new Set(['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT', 'SUSP'])
 const DONE = new Set(['FT', 'AET', 'PEN']);
 const LEAGUE_BY_AF = Object.fromEntries(Object.entries(AF_LEAGUES).map(([k, v]) => [v, k]));
 
-const clubScore = (afName: string, club: { name?: string | null; shortName?: string | null; tla?: string | null }) =>
+export const clubScore = (afName: string, club: { name?: string | null; shortName?: string | null; tla?: string | null }) =>
   Math.max(...[club.name, club.shortName, club.tla].filter(Boolean).map((n) => nameSimilarity(normalizeName(afName), normalizeName(n!))), 0);
 
 /**

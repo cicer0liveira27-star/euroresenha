@@ -30,7 +30,7 @@ export const DEFAULT_SCORING: ScoringRule[] = [
   { key: 'penaltySaved', label: 'Defesa de pênalti (DP)', points: 0, byPosition: { GOL: 7 }, enabled: true },
   { key: 'assist', label: 'Assistência (A)', points: 5, enabled: true },
   { key: 'cleanSheet', label: 'Jogo sem sofrer gols (SG)', points: 0, byPosition: { GOL: 5, ZAG: 5, LAT: 5 }, minMinutes: 1, enabled: true, note: 'Goleiro, zagueiro e lateral: +5 se o time não levar gol com ele em campo; o primeiro gol tira o SG.' },
-  { key: 'shotPost', label: 'Finalização na trave (FT)', points: 3, enabled: true, note: 'A fonte não informa bola na trave: fica 0 até haver dado.' },
+  { key: 'shotPost', label: 'Finalização na trave (FT)', points: 3, enabled: true },
   { key: 'tackle', label: 'Desarme (DS)', points: 1.5, enabled: true },
   { key: 'saves', label: 'Defesa (DE)', points: 0, per: 1, byPosition: { GOL: 1.3 }, enabled: true },
   { key: 'shotSaved', label: 'Finalização defendida (FD)', points: 1.2, enabled: true, note: 'Finalizações no alvo que não viraram gol.' },

@@ -1,6 +1,6 @@
 import mongoose, { Schema, Types, InferSchemaType } from 'mongoose';
 
-const ext = { footballData: { type: Number, index: true, sparse: true }, highlightly: { type: Number, index: true, sparse: true }, apiFootball: { type: Number, index: true, sparse: true } };
+const ext = { footballData: { type: Number, index: true, sparse: true }, highlightly: { type: Number, index: true, sparse: true }, apiFootball: { type: Number, index: true, sparse: true }, goalApi: { type: String, index: true, sparse: true } };
 
 // ---------- Usuários ----------
 const userSchema = new Schema(
@@ -122,7 +122,10 @@ const matchSchema = new Schema(
     liveReads: { type: Number, default: 0 }, // leituras parciais do box-score com o jogo rolando
     liveReadAt: Date,
     afPlayersReadAt: Date,
-    afFinalReadAt: Date, // leitura final (jogadores) depois do apito na API-Football // última leitura da estatística de jogadores na API-Football
+    afFinalReadAt: Date,
+    goalFinalReadAt: Date, // leitura final na GOAL API
+    goalStatsReadAt: Date,
+    goalEventsScore: String, // placar quando os gols foram lidos pela última vez // leitura final (jogadores) depois do apito na API-Football // última leitura da estatística de jogadores na API-Football
   },
   { timestamps: true },
 );
@@ -157,6 +160,7 @@ const pmsSchema = new Schema(
     penaltiesMissed: Number,
     penaltiesSaved: Number, // null quando a fonte não informa
     penaltiesWon: Number,
+    shotsPost: Number, // bola na trave
     penaltiesCommitted: Number,
     ownGoals: Number,
     cleanSheet: Boolean,
