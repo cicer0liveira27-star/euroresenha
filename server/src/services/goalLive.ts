@@ -105,10 +105,10 @@ export async function refreshGoalApiLive(rodada: { start?: Date | null; end?: Da
       }
       m.goalStatsReadAt = new Date();
       if (final) {
+        // leitura final feita; a Highlightly ainda passa para completar as faltas sofridas e fecha o jogo
         m.goalFinalReadAt = new Date();
-        m.statsStatus = 'ok';
-        m.statsSyncedAt = new Date();
         m.statsSource = 'goal-api';
+        if (!m.externalIds?.highlightly) { m.statsStatus = 'ok'; m.statsSyncedAt = new Date(); }
         inc('jogosFechados');
       }
       await m.save();

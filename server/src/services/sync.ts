@@ -240,6 +240,18 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
               // gols sofridos: a fonte às vezes só informa para o goleiro; quem jogou o jogo todo
               // (titular, 85+ min) recebe os gols sofridos pelo time
               const gc = line.goalsConceded != null && line.goalsConceded > 0 ? line.goalsConceded : line.started && line.minutes >= 85 && conceded != null ? conceded : line.goalsConceded;
+              // Jogo já lido por completo na GOAL API: a Highlightly só completa as faltas sofridas
+              // (que a GOAL API não informa); o resto fica como veio de lá.
+              if ((match as any).goalFinalReadAt) {
+                const cur: any = await PlayerMatchStat.findOne({ player: player._id, match: match._id, provisional: false }).lean();
+                if (cur) {
+                  const merged = { ...cur, foulsSuffered: line.foulsSuffered ?? cur.foulsSuffered };
+                  const sc = scoreLine(merged, cfg.scoring);
+                  await PlayerMatchStat.updateOne({ _id: cur._id }, { $set: { foulsSuffered: merged.foulsSuffered, points: sc.points, breakdown: sc.breakdown } });
+                  run.inc('linhasCompletadas');
+                  continue;
+                }
+              }
               const stat = {
                 ...line,
                 goalsConceded: gc,
