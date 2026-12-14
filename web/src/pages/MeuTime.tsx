@@ -179,6 +179,13 @@ export default function MeuTime() {
   // reservas podem vir do mercado (não estão no elenco): usa os dados que o servidor devolve
   const benchById = new Map<string, any>([...(data.benchPlayers ?? []).map((p: any) => [String(p._id), p] as [string, any]), ...squad.map((p) => [p._id, p] as [string, any])]);
   const benchPlayers = Object.fromEntries(ORDER.map((k) => [k, bench[k] ? benchById.get(bench[k]!) ?? null : null]));
+  // rodada em andamento: o reserva que entrou aparece no lugar do titular que não jogou
+  const subMap: Record<string, string> = (!marketOpen && data?.subs) || {};
+  const shownStarters = starterPlayers.map((p: any) => (subMap[p._id] && benchById.get(subMap[p._id])) || p);
+  const subNotes: Record<string, string> = {};
+  for (const [out, inn] of Object.entries(subMap)) {
+    subNotes[inn] = `entrou no lugar de ${byId.get(out)?.name ?? 'titular'}`;
+  }
   const maxPlayers = meta?.rules?.squad?.maxPlayers ?? 16;
 
   return (
@@ -207,9 +214,10 @@ export default function MeuTime() {
           </div>}>
           <p className="mb-3 text-xs text-mute">{marketOpen ? 'Toque numa vaga do campo ou da lista para escolher o jogador — do seu elenco ou direto do mercado. Tudo é salvo na hora.' : 'Mercado fechado: rodada em andamento.'}</p>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-            <LineupPitch kit={team.kit} need={need} starters={starterPlayers} captain={captain}
+            <LineupPitch kit={team.kit} need={need} starters={shownStarters} captain={captain}
               live={!marketOpen ? data.live : undefined} disabled={!marketOpen} onSlot={setSlot} />
-            <SlotList slots={buildSlots(need, starterPlayers)} bench={benchPlayers} captain={captain} luxury={luxury}
+            <SlotList slots={buildSlots(need, shownStarters)} bench={benchPlayers} captain={captain} luxury={luxury}
+              info={!marketOpen && data.liveInfo && Object.keys(data.liveInfo).length ? data.liveInfo : undefined} notes={subNotes}
               disabled={!marketOpen} onSlot={setSlot} onLuxury={(l) => persist(formation, starters, captain, bench, true, l)}
               coach={data.coach} onCoach={() => setCoachOpen(true)} />
           </div>

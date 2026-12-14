@@ -22,7 +22,28 @@ export function buildSlots(need: Record<string, number>, starters: SlotPlayer[])
  * Lista lateral (como no Cartola): uma linha por vaga titular e, abaixo, os 5 reservas.
  * Tocar numa linha abre a escolha. No reserva dá para marcar o "Reserva de luxo" (só um).
  */
-export function SlotList({ slots, bench, captain, luxury, disabled, onSlot, onLuxury, coach, onCoach }: {
+type LiveInfo = Record<string, { points: number; played: boolean; delta: number | null }>;
+
+/** Valor, pontos da rodada e prévia de valorização (▲) / desvalorização (▼) do jogador. */
+function LiveLine({ p, info, note }: { p: SlotPlayer; info?: LiveInfo; note?: string }) {
+  const i = info?.[p._id];
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-mute">
+      <span>{cr(p.price)}</span>
+      {i?.delta != null && i.delta !== 0 && (
+        <span className={`font-bold ${i.delta > 0 ? 'text-flood' : 'text-coral'}`}>{i.delta > 0 ? '▲' : '▼'} {cr(Math.abs(i.delta))}</span>
+      )}
+      {i && !i.played && <span>não jogou (ainda)</span>}
+      {note && <span className="font-semibold text-amber-300">{note}</span>}
+    </span>
+  );
+}
+
+export function SlotList({ slots, bench, captain, luxury, disabled, onSlot, onLuxury, coach, onCoach, info, notes }: {
+  /** rodada em andamento: pontos, se jogou e prévia de valorização de cada jogador */
+  info?: LiveInfo;
+  /** observação por jogador (ex.: "entrou no lugar de Cucurella", "em campo") */
+  notes?: Record<string, string>;
   coach?: any | null;
   onCoach: () => void;
   slots: Slot[];
@@ -41,8 +62,13 @@ export function SlotList({ slots, bench, captain, luxury, disabled, onSlot, onLu
         {s.player ? (
           <>
             {s.player.club?.crest ? <img src={s.player.club.crest} alt="" className="h-5 w-5 shrink-0 object-contain" /> : <span className="h-5 w-5" />}
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{s.player.name}{captain === s.player._id && <span className="ml-1.5 rounded bg-flood px-1 text-[10px] font-black text-pitch-950">C</span>}</span>
-            <span className="text-xs font-bold text-flood">{cr(s.player.price)}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">{s.player.name}{captain === s.player._id && <span className="ml-1.5 rounded bg-flood px-1 text-[10px] font-black text-pitch-950">C</span>}</span>
+              {info && <LiveLine p={s.player} info={info} note={notes?.[s.player._id]} />}
+            </span>
+            {info
+              ? <span className={`text-sm font-black ${(info[s.player._id]?.points ?? 0) < 0 ? 'text-coral' : 'text-flood'}`}>{pts(info[s.player._id]?.points ?? 0)}</span>
+              : <span className="text-xs font-bold text-flood">{cr(s.player.price)}</span>}
           </>
         ) : (
           <span className="flex flex-1 items-center gap-1.5 text-sm text-mute"><Plus className="h-4 w-4 text-[#2fbf55]" aria-hidden />Escolher</span>

@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { ah, parse } from '../middleware/errors.js';
 import { buy, GameError, sanitizeBench, sell, validateLineup } from '../services/fantasy.js';
 import { getGameConfig } from '../services/gameConfig.js';
+import { priceAfterRound } from '../scoring/engine.js';
 import { DEFAULT_KIT, KIT_COLLARS, KIT_PATTERNS, KIT_SPONSORS } from '../config/kit.js';
 import { currentRodada, isMarketOpen, nextOpenRodada, pointsByPlayer } from '../services/rodadas.js';
 import { rodadaView, visibleRodada } from '../services/teamView.js';
@@ -78,12 +79,27 @@ r.get('/', ah(async (req, res) => {
   const rodada = await currentRodada();
   let live: Record<string, number> = {};
   let livePoints: number | null = null;
+  // por jogador da escalação da rodada (titulares e reservas): pontos, se jogou, quanto deve
+  // valorizar/desvalorizar (prévia com a pontuação até agora) e quem entrou no lugar de quem
+  const liveInfo: Record<string, { points: number; played: boolean; delta: number | null }> = {};
+  const subs: Record<string, string> = {};
   if (rodada && rodada.status !== 'aberta') {
     const snap = await LineupSnapshot.findOne({ team: team._id, rodada: rodada._id }).lean();
     if (snap) {
-      const pts = await pointsByPlayer(rodada.start, rodada.end, snap.starters);
+      const benchIdsSnap = Object.values(((snap as any).bench ?? {}) as Record<string, unknown>).filter(Boolean);
+      const ids = [...snap.starters, ...benchIdsSnap];
+      const pts = await pointsByPlayer(rodada.start, rodada.end, ids);
       live = Object.fromEntries([...pts.entries()].map(([k, v]) => [k, v.points]));
       livePoints = snap.points ?? 0;
+      const priced = await Player.find({ _id: { $in: ids } }).select('price seasonStats').lean();
+      for (const p of priced) {
+        const v = pts.get(String(p._id));
+        const played = !!v && v.played > 0;
+        const points = Math.round((v?.points ?? 0) * 10) / 10;
+        const delta = played && rodada.status !== 'pontuada' ? Math.round((priceAfterRound(p.price ?? 5, points, (p as any).seasonStats?.avgPoints ?? 0, cfg.pricing) - (p.price ?? 5)) * 10) / 10 : null;
+        liveInfo[String(p._id)] = { points, played, delta };
+      }
+      for (const e of ((snap as any).players ?? []) as any[]) if (e.subFor) subs[String(e.subFor)] = String(e.player);
     }
   }
   const squadValue = Math.round(squad.reduce((a, p) => a + (p.price ?? 0), 0) * 10) / 10;
@@ -92,7 +108,7 @@ r.get('/', ah(async (req, res) => {
   const benchPlayers = benchIds.length ? await Player.find({ _id: { $in: benchIds } }).populate('club', 'name shortName crest leagueKey').lean() : [];
   const vr = await visibleRodada();
   const rodadaAoVivo = vr && vr.status === 'fechada' ? await rodadaView(team._id, vr) : null;
-  res.json({ team, squad, benchPlayers, coach, rodadaAoVivo, validation, marketOpen: await isMarketOpen(), currentRodada: rodada, nextRodada: await nextOpenRodada(), live, livePoints, squadValue });
+  res.json({ team, squad, benchPlayers, coach, rodadaAoVivo, validation, marketOpen: await isMarketOpen(), currentRodada: rodada, nextRodada: await nextOpenRodada(), live, liveInfo, subs, livePoints, squadValue });
 }));
 
 r.post('/', ah(async (req, res) => {
