@@ -140,7 +140,8 @@ export async function scoreRodada(rodada: InstanceType<typeof Rodada>, final = t
     (s as any).coachPoints = cp;
     total += cp;
     s.points = Math.round(total * 10) / 10;
-    await s.save();
+    // updateOne (sem controle de versão): duas apurações ao mesmo tempo não se derrubam
+    await LineupSnapshot.updateOne({ _id: s._id }, { $set: { players: (s as any).toObject().players, points: s.points, coachPoints: cp } });
    } catch (e) {
     // um time com dado inválido não pode travar a apuração dos outros
     console.error('[scoreRodada]', String(s.team), e);
