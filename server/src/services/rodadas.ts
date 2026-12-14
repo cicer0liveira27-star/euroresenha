@@ -352,3 +352,51 @@ export async function setMarketOpening(number: number, openAt: Date, opts: { for
   const saved = await Rodada.findById(r._id).lean();
   return { number, marketOpensAt: openAt, end, status: saved?.status ?? r.status, champions: saved?.champions ?? [], jogosDepois: after, semEstatistica: pending };
 }
+
+export interface Adversario {
+  opponent: { _id: string; name: string; shortName?: string; crest?: string } | null;
+  home: boolean;
+  kickoff: Date | null;
+  status: string;
+}
+
+/**
+ * Adversário(s) de cada clube na rodada que interessa agora: com o mercado aberto, a próxima
+ * rodada (onde a escalação vai valer); com ele fechado, a rodada em andamento. Sem rodada
+ * cadastrada, olha os jogos dos próximos 10 dias. Devolve um objeto clubId -> lista de jogos.
+ */
+export async function opponentsForClubs(clubIds: unknown[]): Promise<Record<string, Adversario[]>> {
+  const ids = [...new Set(clubIds.filter(Boolean).map((c) => String(c)))];
+  const out: Record<string, Adversario[]> = {};
+  if (!ids.length) return out;
+  const now = new Date();
+  const r = (await isMarketOpen()) ? await nextOpenRodada() : await currentRodada();
+  const start = r?.start ?? now;
+  const end = r?.end ?? new Date(now.getTime() + 10 * DAY);
+  const objIds = ids.map((id) => new Types.ObjectId(id));
+  const matches = await Match.find({
+    kickoff: { $gte: start, $lte: end },
+    status: { $nin: ['cancelado', 'adiado'] as ('cancelado' | 'adiado')[] },
+    $or: [{ home: { $in: objIds } }, { away: { $in: objIds } }],
+  })
+    .sort({ kickoff: 1 })
+    .select('home away kickoff status')
+    .populate('home', 'name shortName crest')
+    .populate('away', 'name shortName crest')
+    .lean();
+  for (const m of matches as any[]) {
+    const h = m.home ? String(m.home._id) : null;
+    const a = m.away ? String(m.away._id) : null;
+    const pick = (club: any) => (club ? { _id: String(club._id), name: club.name, shortName: club.shortName, crest: club.crest } : null);
+    if (h && ids.includes(h)) (out[h] ??= []).push({ opponent: pick(m.away), home: true, kickoff: m.kickoff ?? null, status: m.status });
+    if (a && ids.includes(a)) (out[a] ??= []).push({ opponent: pick(m.home), home: false, kickoff: m.kickoff ?? null, status: m.status });
+  }
+  return out;
+}
+
+/** Junta o adversário da rodada a cada jogador (campo nextMatches), pelo clube dele. */
+export async function withOpponents<T extends { club?: any }>(players: T[]): Promise<(T & { nextMatches: Adversario[] })[]> {
+  const clubId = (p: T) => (p.club && typeof p.club === 'object' && '_id' in p.club ? p.club._id : p.club);
+  const map = await opponentsForClubs(players.map(clubId));
+  return players.map((p) => ({ ...p, nextMatches: map[String(clubId(p) ?? '')] ?? [] }));
+}

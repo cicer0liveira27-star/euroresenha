@@ -54,6 +54,32 @@ export async function buy(team: Team, playerId: string, cfg: GameConfigData) {
   return updated;
 }
 
+/**
+ * Vende o elenco inteiro de uma vez (e dispensa o técnico): o saldo recebe o preço atual de cada um.
+ * Atômico como a venda de um jogador: se o elenco ou o saldo mudarem no meio, nada é gravado.
+ * Os reservas não são comprados, então continuam no banco.
+ */
+export async function sellAll(team: Team) {
+  const { Coach } = await import('../models/index.js');
+  const players = await Player.find({ _id: { $in: team.squad } }).select('price').lean();
+  const coachId = (team as any).coach;
+  const coach = coachId ? await Coach.findById(coachId).select('price').lean() : null;
+  if (!players.length && !coach) throw new GameError('Não há jogadores nem técnico para vender.');
+  const playersTotal = players.reduce((a, p) => a + (p.price ?? 0), 0);
+  const total = round1(playersTotal + (coach?.price ?? 0));
+  const updated = await FantasyTeam.findOneAndUpdate(
+    { _id: team._id, squad: team.squad, budget: team.budget, coach: coachId ?? null },
+    {
+      $set: { squad: [], starters: [], budget: round1((team.budget ?? 0) + total), lineupValid: false },
+      $unset: { captain: 1, coach: 1 },
+    },
+    { new: true },
+  );
+  if (!updated) throw new GameError(CONCURRENT, 409);
+  if (players.length) await Transaction.insertMany(players.map((p) => ({ team: team._id, player: p._id, type: 'venda', price: p.price ?? 0 })));
+  return { team: updated, sold: players.length, coach: !!coach, total };
+}
+
 export async function sell(team: Team, playerId: string) {
   if (!team.squad.some((id) => String(id) === playerId)) throw new GameError('Jogador não está no seu elenco.');
   const player = await Player.findById(playerId);

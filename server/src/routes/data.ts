@@ -4,7 +4,7 @@ import { SEASON_LABEL, env } from '../config/env.js';
 import { LEAGUES, LEAGUE_KEYS } from '../config/leagues.js';
 import { Club, Coach, Match, Player, PlayerMatchStat, Rodada, SyncLog } from '../models/index.js';
 import { ah, parse } from '../middleware/errors.js';
-import { currentRodada, isMarketOpen, nextOpenRodada, scheduledMarketOpening } from '../services/rodadas.js';
+import { currentRodada, isMarketOpen, nextOpenRodada, scheduledMarketOpening, withOpponents } from '../services/rodadas.js';
 import { getGameConfig } from '../services/gameConfig.js';
 import { stripAccents } from '../utils/names.js';
 import { scoutsByPlayer } from '../services/scouts.js';
@@ -98,7 +98,7 @@ r.get('/players', ah(async (req, res) => {
     Player.find(filter).sort({ ...SORTS[q.sort], _id: 1 }).skip((q.page - 1) * q.limit).limit(q.limit).populate('club', 'name shortName crest leagueKey').lean(),
     Player.countDocuments(filter),
   ]);
-  res.json({ items, total, page: q.page, pages: Math.ceil(total / q.limit) });
+  res.json({ items: await withOpponents(items), total, page: q.page, pages: Math.ceil(total / q.limit) });
 }));
 
 r.get('/players/nationalities', ah(async (_req, res) => {

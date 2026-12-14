@@ -11,6 +11,7 @@ import { CoachPicker } from '../components/CoachPicker';
 import { RodadaScore } from '../components/RodadaScore';
 import { RodadaPlayers } from '../components/RodadaPlayers';
 import { PushBanner } from '../components/PushBanner';
+import { SellAllButton } from '../components/SellAllButton';
 import { Kit } from '../components/Kit';
 import { KitEditor } from '../components/KitEditor';
 import { DEFAULT_KIT, type Kit as KitT } from '../lib/kit';
@@ -195,7 +196,10 @@ export default function MeuTime() {
         <Link to="/perfil" title="Editar camisa" className="transition-transform hover:-rotate-3 hover:scale-105"><Kit kit={team.kit} size={60} badge={team.crest?.initials} /></Link>
         <div className="flex-1"><h1 className="h-display text-4xl">{team.name}</h1>
           <p className="text-sm text-mute">{marketOpen ? `Mercado aberto${data.nextRodada?.lockAt ? ` · fecha ${dt(data.nextRodada.lockAt)}` : ''}` : data.marketOpensAt ? `Mercado fechado · abre ${dt(data.marketOpensAt)}` : 'Mercado fechado — rodada em andamento'}</p></div>
-        <Link to="/mercado" className="btn-primary">Ir ao mercado</Link>
+        <div className="flex flex-wrap gap-2">
+          <SellAllButton squad={squad} coach={data.coach} marketOpen={marketOpen} onDone={(t) => { toast.ok(t); reload(); }} onError={toast.err} />
+          <Link to="/mercado" className="btn-primary">Ir ao mercado</Link>
+        </div>
       </div>
       <PushBanner />
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">

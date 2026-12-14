@@ -1,11 +1,13 @@
 import { Link } from 'react-router-dom';
 import { cr, LEAGUE_FLAG, NI, pts } from '../lib/format';
 import { Img, PosChip, StatusChip } from './ui';
+import { NextMatch, type NextMatchInfo } from './NextMatch';
 
 export interface PlayerLite {
   _id: string; name: string; photo?: string; position?: string; price?: number; status?: string; statusNote?: string; nationality?: string;
   club?: { _id?: string; name: string; shortName?: string; crest?: string; leagueKey?: string } | null; leagueKey?: string;
   seasonStats?: { points: number; avgPoints: number; games: number; goals: number; assists: number };
+  nextMatches?: NextMatchInfo[];
 }
 
 export function PlayerCard({ p, action }: { p: PlayerLite; action?: React.ReactNode }) {
@@ -20,6 +22,7 @@ export function PlayerCard({ p, action }: { p: PlayerLite; action?: React.ReactN
             <span className="truncate">{p.club?.shortName ?? p.club?.name ?? NI}</span>
             <span>{LEAGUE_FLAG[p.club?.leagueKey ?? p.leagueKey ?? ''] ?? ''}</span>
           </div>
+          <NextMatch matches={p.nextMatches} className="mt-0.5" />
           <div className="mt-1.5 flex flex-wrap gap-1"><PosChip pos={p.position} /><StatusChip status={p.status} note={p.statusNote} /></div>
         </div>
       </div>

@@ -3,11 +3,11 @@ import { z } from 'zod';
 import { Coach, FantasyTeam, LineupSnapshot, Player, Transaction } from '../models/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ah, parse } from '../middleware/errors.js';
-import { buy, GameError, sanitizeBench, sell, validateLineup } from '../services/fantasy.js';
+import { buy, GameError, sanitizeBench, sell, sellAll, validateLineup } from '../services/fantasy.js';
 import { getGameConfig } from '../services/gameConfig.js';
 import { priceAfterRound } from '../scoring/engine.js';
 import { DEFAULT_KIT, KIT_COLLARS, KIT_PATTERNS, KIT_SPONSORS } from '../config/kit.js';
-import { currentRodada, isMarketOpen, nextOpenRodada, pointsByPlayer, scheduledMarketOpening } from '../services/rodadas.js';
+import { currentRodada, isMarketOpen, nextOpenRodada, pointsByPlayer, scheduledMarketOpening, withOpponents } from '../services/rodadas.js';
 import { rodadaView, visibleRodada } from '../services/teamView.js';
 
 const r = Router();
@@ -110,7 +110,8 @@ r.get('/', ah(async (req, res) => {
   const rodadaAoVivo = vr && vr.status === 'fechada' ? await rodadaView(team._id, vr) : null;
   const money = await moneyView(team, squad, (coach as any)?.price ?? 0, vr, cfg.pricing);
   const opening = await scheduledMarketOpening();
-  res.json({ team, squad, benchPlayers, coach, rodadaAoVivo, validation, marketOpen: await isMarketOpen(), marketOpensAt: opening?.at ?? null, currentRodada: rodada, nextRodada: await nextOpenRodada(), live, liveInfo, subs, livePoints, squadValue, money });
+  const withOpp = await withOpponents([...squad, ...benchPlayers]);
+  res.json({ team, squad: withOpp.slice(0, squad.length), benchPlayers: withOpp.slice(squad.length), coach, rodadaAoVivo, validation, marketOpen: await isMarketOpen(), marketOpensAt: opening?.at ?? null, currentRodada: rodada, nextRodada: await nextOpenRodada(), live, liveInfo, subs, livePoints, squadValue, money });
 }));
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -197,6 +198,13 @@ r.post('/buy/:playerId', ah(async (req, res) => {
   await requireOpenMarket();
   const team = await requireTeam(req.user!.id);
   res.json({ team: await buy(team, req.params.playerId, await getGameConfig()) });
+}));
+
+/** Vende o time todo (elenco + técnico) para remontar mais rápido. */
+r.post('/sell-all', ah(async (req, res) => {
+  await requireOpenMarket();
+  const team = await requireTeam(req.user!.id);
+  res.json(await sellAll(team));
 }));
 
 r.post('/sell/:playerId', ah(async (req, res) => {
