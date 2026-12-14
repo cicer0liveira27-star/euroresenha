@@ -5,6 +5,7 @@ import { useApi } from '../lib/hooks';
 import { cr, POS_LABEL, pts } from '../lib/format';
 import { Img, StatusChip } from './ui';
 import type { Slot } from './LineupPitch';
+import { NextMatch } from './NextMatch';
 
 type P = any;
 
@@ -20,6 +21,7 @@ function Row({ p, right, onClick }: { p: P; right: React.ReactNode; onClick?: ()
             <span className="truncate">{p.club?.shortName ?? p.club?.name}</span>
             <StatusChip status={p.status} note={p.statusNote} />
           </div>
+          <NextMatch matches={p.nextMatches} />
         </div>
       </button>
       <div className="text-right text-xs">

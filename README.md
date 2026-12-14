@@ -88,6 +88,8 @@ O projeto está ligado à Vercel: **cada push na `main` publica sozinho**.
 - Escalação: 11 titulares numa formação válida (4-3-3, 4-4-2, 3-5-2…) e um **capitão (pontos ×2)**.
 - **Rodada EuroResenha**: de terça a segunda (horário de Brasília). O mercado fecha no primeiro jogo da rodada.
 - **Abertura do mercado** (Admin → Sincronização): encerra a rodada em andamento no horário escolhido. A pontuação fica final, os jogadores valorizam/desvalorizam, o time que mais pontuou recebe uma notificação e uma animação de parabéns no próximo acesso, e o mercado só reabre nesse horário.
+- **Vender time todo** (Meu time e Mercado): com o mercado aberto, vende de uma vez todos os titulares e o técnico pelo preço atual; o valor volta para o saldo. Os reservas continuam no banco (não custam saldo).
+- **Adversário da rodada**: no mercado, na troca de jogador e na escalação, cada jogador mostra contra quem o clube dele joga na rodada (casa ou fora, dia e hora). Com o mercado aberto, vale a próxima rodada; com ele fechado, a rodada em andamento.
 - **Pontuação**: valores padrão do Fantasy Premier League (gol, assistência, jogo sem sofrer gol, defesas, cartões, gol contra etc.). Tudo é configurável em **Admin → Pontuação**, com botão para recalcular tudo.
 - Informação que a fonte não fornece aparece como **"Não informado"**. Nada é inventado ou simulado.
 

@@ -7,6 +7,7 @@ import { useApi, useToast } from '../lib/hooks';
 import { cr, LEAGUE_NAME, POS_LABEL, STATUS_LABEL } from '../lib/format';
 import { Empty, ErrorBox, Loading, Pager, Section, Toast } from '../components/ui';
 import { PlayerCard } from '../components/PlayerCard';
+import { SellAllButton } from '../components/SellAllButton';
 
 const initial = { q: '', league: '', club: '', position: '', nationality: '', status: '', minPrice: '', maxPrice: '', minPoints: '', minAvg: '', sort: '-points', page: 1 };
 
@@ -62,6 +63,7 @@ export default function Mercado() {
               );
             })}
             <span className="ml-auto text-xs text-mute">Saldo <b className="text-flood">{cr(mine.team.budget)}</b></span>
+            <SellAllButton squad={squadArr} coach={mine.coach} marketOpen={!!mine.marketOpen} className="px-3 py-1.5 text-xs" onDone={(t) => { toast.ok(t); reload(); }} onError={toast.err} />
             <Link to="/meu-time" className="btn-ghost px-3 py-1.5 text-xs">Ver meu time</Link>
           </div>
         )}
