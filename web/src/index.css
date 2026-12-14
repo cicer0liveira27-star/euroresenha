@@ -20,7 +20,7 @@ html { background: var(--color-pitch-950); color-scheme: dark; -webkit-tap-highl
 /* iOS dá zoom em campos com fonte < 16px; no celular os campos usam 16px. */
 @media (max-width: 767px) { input, select, textarea { font-size: 16px !important; } }
 @media (display-mode: standalone) { body { overscroll-behavior-y: none; } }
-body { @apply font-sans text-chalk antialiased; min-height: 100vh;
+body { @apply font-sans text-chalk antialiased; min-height: 100vh; overflow-x: clip;
   background:
     radial-gradient(1200px 600px at 85% -10%, rgba(217,255,74,0.06), transparent 60%),
     radial-gradient(900px 500px at -10% 110%, rgba(111,195,255,0.05), transparent 60%),

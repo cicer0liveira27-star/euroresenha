@@ -205,7 +205,7 @@ export default function MeuTime() {
         <Stat label="Comprados" value={`${squad.length}/${maxPlayers}`} />
       </div>
 
-      <div className="grid gap-6">
+      <div className="grid grid-cols-1 gap-6 [&>*]:min-w-0">
         <Section title="Sua escalação" kicker={`${starters.length}/${totalSlots || 11} titulares · ${benchIds.size}/5 reservas${saving ? ' · salvando…' : ''}`} action={
           <div className="flex gap-2">
             <span className="hidden self-center text-[11px] font-bold uppercase tracking-wide text-mute sm:inline">Sua formação</span>
@@ -213,7 +213,7 @@ export default function MeuTime() {
             <button className="btn-ghost" disabled={!marketOpen || !squad.length} onClick={autoFill}>Auto</button>
           </div>}>
           <p className="mb-3 text-xs text-mute">{marketOpen ? 'Toque numa vaga do campo ou da lista para escolher o jogador — do seu elenco ou direto do mercado. Tudo é salvo na hora.' : 'Mercado fechado: rodada em andamento.'}</p>
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] [&>*]:min-w-0">
             <LineupPitch kit={team.kit} need={need} starters={shownStarters} captain={captain}
               live={!marketOpen ? data.live : undefined} disabled={!marketOpen} onSlot={setSlot} />
             <SlotList slots={buildSlots(need, shownStarters)} bench={benchPlayers} captain={captain} luxury={luxury}
