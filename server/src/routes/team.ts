@@ -7,7 +7,7 @@ import { buy, GameError, sanitizeBench, sell, validateLineup } from '../services
 import { getGameConfig } from '../services/gameConfig.js';
 import { priceAfterRound } from '../scoring/engine.js';
 import { DEFAULT_KIT, KIT_COLLARS, KIT_PATTERNS, KIT_SPONSORS } from '../config/kit.js';
-import { currentRodada, isMarketOpen, nextOpenRodada, pointsByPlayer } from '../services/rodadas.js';
+import { currentRodada, isMarketOpen, nextOpenRodada, pointsByPlayer, scheduledMarketOpening } from '../services/rodadas.js';
 import { rodadaView, visibleRodada } from '../services/teamView.js';
 
 const r = Router();
@@ -108,7 +108,70 @@ r.get('/', ah(async (req, res) => {
   const benchPlayers = benchIds.length ? await Player.find({ _id: { $in: benchIds } }).populate('club', 'name shortName crest leagueKey').lean() : [];
   const vr = await visibleRodada();
   const rodadaAoVivo = vr && vr.status === 'fechada' ? await rodadaView(team._id, vr) : null;
-  res.json({ team, squad, benchPlayers, coach, rodadaAoVivo, validation, marketOpen: await isMarketOpen(), currentRodada: rodada, nextRodada: await nextOpenRodada(), live, liveInfo, subs, livePoints, squadValue });
+  const money = await moneyView(team, squad, (coach as any)?.price ?? 0, vr, cfg.pricing);
+  const opening = await scheduledMarketOpening();
+  res.json({ team, squad, benchPlayers, coach, rodadaAoVivo, validation, marketOpen: await isMarketOpen(), marketOpensAt: opening?.at ?? null, currentRodada: rodada, nextRodada: await nextOpenRodada(), live, liveInfo, subs, livePoints, squadValue, money });
+}));
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * Dinheiro do time: quanto o elenco comprado valorizou e desvalorizou na rodada e quanto fica
+ * disponível para gastar no próximo mercado (saldo + valor do elenco + técnico, tudo vendável).
+ * Rodada em andamento: prévia com a pontuação até agora. Rodada encerrada: valores registrados no encerramento.
+ */
+async function moneyView(team: any, squad: any[], coachPrice: number, vr: any, pricing: any) {
+  let up = 0;
+  let down = 0;
+  let known = false;
+  let preview = false;
+  let squadAfter = squad.reduce((a, p) => a + (p.price ?? 0), 0);
+  if (vr?.status === 'fechada') {
+    known = true;
+    preview = true;
+    const pts = await pointsByPlayer(vr.start, vr.end, squad.map((p) => p._id));
+    squadAfter = 0;
+    for (const p of squad) {
+      const v = pts.get(String(p._id));
+      let price = p.price ?? 0;
+      if (v && v.played > 0) {
+        price = priceAfterRound(p.price ?? 5, v.points, p.seasonStats?.avgPoints ?? 0, pricing);
+        const d = round1(price - (p.price ?? 5));
+        if (d > 0) up += d;
+        else down += d;
+      }
+      squadAfter += price;
+    }
+  } else if (vr?.status === 'pontuada' && team.lastPriceChange?.rodadaNumber === vr.number) {
+    known = true;
+    up = team.lastPriceChange.up ?? 0;
+    down = team.lastPriceChange.down ?? 0;
+  }
+  const saldo = team.budget ?? 0;
+  return {
+    rodada: known ? vr.number : null,
+    previa: preview,
+    valorizado: known ? round1(up) : null,
+    desvalorizado: known ? round1(down) : null,
+    saldo,
+    elenco: round1(squadAfter),
+    tecnico: coachPrice,
+    disponivel: round1(saldo + squadAfter + coachPrice),
+  };
+}
+
+/** Parabéns pendente (campeão da rodada): a animação aparece até o dono do time ver. */
+r.get('/celebration', ah(async (req, res) => {
+  const team = await FantasyTeam.findOne({ owner: req.user!.id }).select('name crest celebrations').lean();
+  const c = ((team as any)?.celebrations ?? []).find((x: any) => !x.seenAt);
+  res.json({ celebration: c ? { rodada: c.rodadaNumber, points: c.points, team: team!.name, crest: team!.crest } : null });
+}));
+
+r.post('/celebration/:rodada/seen', ah(async (req, res) => {
+  const n = Number(req.params.rodada);
+  if (!Number.isInteger(n)) throw new GameError('Rodada inválida.');
+  await FantasyTeam.updateOne({ owner: req.user!.id }, { $set: { 'celebrations.$[c].seenAt': new Date() } }, { arrayFilters: [{ 'c.rodadaNumber': n, 'c.seenAt': null }] });
+  res.json({ ok: true });
 }));
 
 r.post('/', ah(async (req, res) => {

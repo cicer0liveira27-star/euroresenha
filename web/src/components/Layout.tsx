@@ -7,6 +7,7 @@ import {
 import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
 import { useInstall } from '../lib/pwa';
+import { Celebration } from './Celebration';
 
 interface NavItem { to: string; label: string; icon: LucideIcon; end?: boolean }
 interface NavGroup { heading?: string; items: NavItem[] }
@@ -141,6 +142,7 @@ export function Layout() {
           <MarketPill open={meta?.marketOpen} long />
         </header>
         <main className="flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6 md:px-10 md:pb-10 md:pt-8"><Outlet /></main>
+        <Celebration />
         <footer className="border-t border-white/6 px-4 pb-24 pt-4 text-[11px] text-mute md:px-10 md:pb-6">
           {(meta?.attribution ?? []).join(' · ')} · Horários no fuso de Brasília.
         </footer>

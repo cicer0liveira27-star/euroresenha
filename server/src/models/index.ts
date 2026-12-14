@@ -221,6 +221,10 @@ const rodadaSchema = new Schema(
     lockAt: Date, // mercado fecha no 1º jogo da rodada
     status: { type: String, enum: ['aberta', 'fechada', 'pontuada'], default: 'aberta' },
     manual: { type: Boolean, default: false }, // horário definido pelo admin: o recálculo automático não mexe
+    // "Abertura do mercado" pelo admin: a rodada termina e o mercado só reabre a partir desse horário
+    marketOpensAt: Date,
+    // time(s) que mais pontuaram (empate = todos), definidos quando a rodada é encerrada
+    champions: [{ team: { type: Schema.Types.ObjectId, ref: 'FantasyTeam' }, name: String, points: Number, _id: false }],
   },
   { timestamps: true },
 );
@@ -258,6 +262,10 @@ const fantasyTeamSchema = new Schema(
     bench: { GOL: { type: Schema.Types.ObjectId, ref: 'Player' }, ZAG: { type: Schema.Types.ObjectId, ref: 'Player' }, LAT: { type: Schema.Types.ObjectId, ref: 'Player' }, MEI: { type: Schema.Types.ObjectId, ref: 'Player' }, ATA: { type: Schema.Types.ObjectId, ref: 'Player' } }, // reservas: 1 por posição
     lineupValid: { type: Boolean, default: false }, // escalação passou na validação completa ao ser salva
     totalPoints: { type: Number, default: 0 },
+    // quanto o elenco comprado valorizou/desvalorizou no encerramento da última rodada
+    lastPriceChange: { rodadaNumber: Number, up: Number, down: Number },
+    // campeão da rodada: a animação de parabéns aparece no próximo acesso até ser vista
+    celebrations: [{ rodada: { type: Schema.Types.ObjectId, ref: 'Rodada' }, rodadaNumber: Number, points: Number, seenAt: Date, _id: false }],
   },
   { timestamps: true },
 );

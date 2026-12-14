@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { useApi, useToast } from '../lib/hooks';
-import { dt, NI } from '../lib/format';
+import { dt, NI, pts } from '../lib/format';
 import { Empty, ErrorBox, Loading, Section, Stat, Toast } from '../components/ui';
 
 const TABS = ['Sincronização', 'Logs e erros', 'Pontuação', 'Regras do jogo', 'Clubes', 'Usuários'] as const;
@@ -73,6 +73,7 @@ function SyncTab() {
         </div>
       </Section>
       <RodadaLock onDone={(t) => toast.ok(t)} onError={(t) => toast.err(t)} />
+      <MarketOpening onDone={(t) => toast.ok(t)} onError={(t) => toast.err(t)} />
       <Section title="Por liga" kicker="Cobertura">
         <div className="card overflow-x-auto"><table className="w-full min-w-[640px] text-sm">
           <thead className="text-left text-[11px] uppercase text-mute"><tr><th className="p-3">Liga</th><th>Clubes</th><th>Jogadores</th><th>Partidas</th><th>Ligadas à Highlightly</th><th>ID Highlightly</th></tr></thead>
@@ -279,6 +280,48 @@ function RodadaLock({ onDone, onError }: { onDone: (t: string) => void; onError:
         <div><label className="label">Fecha em</label><input type="datetime-local" className="input w-56" value={when} onChange={(e) => setWhen(e.target.value)} /></div>
         <button className="btn-primary" disabled={!n || !when} onClick={save}>Salvar</button>
         <p className="w-full text-xs text-mute">A rodada passa a contar pontos a partir desse horário. Se o horário ainda não chegou, o mercado reabre e as escalações congeladas dessa rodada são descartadas.</p>
+      </div>
+    </Section>
+  );
+}
+
+/** Horário de agora em Brasília no formato do campo datetime-local (UTC−3, sem horário de verão). */
+const nowBrasilia = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 16);
+
+function MarketOpening({ onDone, onError }: { onDone: (t: string) => void; onError: (t: string) => void }) {
+  const { data: rodadas, reload } = useApi<any[]>('/rodadas');
+  const [n, setN] = useState('');
+  const [when, setWhen] = useState('');
+  const [busy, setBusy] = useState(false);
+  const running = (rodadas ?? []).filter((r) => r.status === 'fechada');
+  useEffect(() => { if (!n && running.length === 1) setN(String(running[0].number)); }, [n, running]);
+  const save = async (force = false): Promise<void> => {
+    setBusy(true);
+    try {
+      const r = await api(`/admin/rodadas/${n}/abertura`, { method: 'PUT', body: { openAt: `${when}:00-03:00`, force } });
+      const champ = r.champions?.length ? ` Campeão: ${r.champions.map((c: any) => c.name).join(', ')} (${pts(r.champions[0].points)} pts).` : '';
+      onDone(r.status === 'pontuada' ? `Rodada ${r.number} encerrada e mercado aberto.${champ}` : `Rodada ${r.number}: encerra e o mercado abre ${dt(r.marketOpensAt)}.`);
+      setN(''); setWhen('');
+      reload();
+    } catch (e) {
+      // jogos depois do horário ou sem estatística: o servidor pede confirmação
+      if (e instanceof ApiError && e.status === 409 && !force && window.confirm(e.message)) return save(true);
+      onError((e as Error).message);
+    } finally { setBusy(false); }
+  };
+  return (
+    <Section title="Abertura do mercado" kicker="Encerra a rodada · horário de Brasília">
+      <div className="card flex flex-wrap items-end gap-3 p-4">
+        <div><label className="label">Rodada em andamento</label>
+          <select className="input w-56" value={n} onChange={(e) => setN(e.target.value)}>
+            <option value="">{running.length ? 'Escolha…' : 'Nenhuma rodada em andamento'}</option>
+            {running.map((r) => <option key={r.number} value={r.number}>{`Rodada ${r.number} · termina ${dt(r.end)}${r.marketOpensAt ? ` · abre ${dt(r.marketOpensAt)}` : ''}`}</option>)}
+          </select></div>
+        <div><label className="label">Mercado abre em</label>
+          <div className="flex gap-2"><input type="datetime-local" className="input w-56" value={when} onChange={(e) => setWhen(e.target.value)} />
+            <button className="btn-ghost" type="button" onClick={() => setWhen(nowBrasilia())}>Agora</button></div></div>
+        <button className="btn-primary" disabled={!n || !when || busy} onClick={() => save()}>Abrir mercado</button>
+        <p className="w-full text-xs text-mute">A rodada termina nesse horário: pontuação final, valorização dos jogadores e o campeão da rodada recebe a notificação e a animação de parabéns. Até lá o mercado continua fechado. Jogos da rodada depois desse horário não contam pontos (o painel pede confirmação se houver).</p>
       </div>
     </Section>
   );

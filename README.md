@@ -87,6 +87,7 @@ O projeto está ligado à Vercel: **cada push na `main` publica sozinho**.
 - Orçamento inicial de **100 CR**; elenco de até 15 jogadores (2 GOL, 4 ZAG, 3 LAT, 5 MEI, 4 ATA), no máximo 3 por clube.
 - Escalação: 11 titulares numa formação válida (4-3-3, 4-4-2, 3-5-2…) e um **capitão (pontos ×2)**.
 - **Rodada EuroResenha**: de terça a segunda (horário de Brasília). O mercado fecha no primeiro jogo da rodada.
+- **Abertura do mercado** (Admin → Sincronização): encerra a rodada em andamento no horário escolhido. A pontuação fica final, os jogadores valorizam/desvalorizam, o time que mais pontuou recebe uma notificação e uma animação de parabéns no próximo acesso, e o mercado só reabre nesse horário.
 - **Pontuação**: valores padrão do Fantasy Premier League (gol, assistência, jogo sem sofrer gol, defesas, cartões, gol contra etc.). Tudo é configurável em **Admin → Pontuação**, com botão para recalcular tudo.
 - Informação que a fonte não fornece aparece como **"Não informado"**. Nada é inventado ou simulado.
 
