@@ -4,7 +4,7 @@ import { SEASON_LABEL, env } from '../config/env.js';
 import { LEAGUES, LEAGUE_KEYS } from '../config/leagues.js';
 import { Club, Coach, Match, Player, PlayerMatchStat, Rodada, SyncLog } from '../models/index.js';
 import { ah, parse } from '../middleware/errors.js';
-import { currentRodada, isMarketOpen, nextOpenRodada } from '../services/rodadas.js';
+import { currentRodada, isMarketOpen, nextOpenRodada, scheduledMarketOpening } from '../services/rodadas.js';
 import { getGameConfig } from '../services/gameConfig.js';
 import { stripAccents } from '../utils/names.js';
 import { scoutsByPlayer } from '../services/scouts.js';
@@ -12,13 +12,14 @@ import { scoutsByPlayer } from '../services/scouts.js';
 const r = Router();
 
 r.get('/meta', ah(async (_req, res) => {
-  const [lastCal, lastStats, rodada, next, open, counts] = await Promise.all([
+  const [lastCal, lastStats, rodada, next, open, counts, opening] = await Promise.all([
     SyncLog.findOne({ operation: 'calendario', status: { $in: ['ok', 'parcial'] } }).sort({ createdAt: -1 }).lean(),
     SyncLog.findOne({ operation: 'estatisticas', status: { $in: ['ok', 'parcial'] } }).sort({ createdAt: -1 }).lean(),
     currentRodada(),
     nextOpenRodada(),
     isMarketOpen(),
     Promise.all([Player.countDocuments({ active: true }), Club.countDocuments({ active: true }), Match.countDocuments()]),
+    scheduledMarketOpening(),
   ]);
   const cfg = await getGameConfig();
   res.json({
@@ -26,6 +27,7 @@ r.get('/meta', ah(async (_req, res) => {
     season: SEASON_LABEL,
     leagues: LEAGUES.map(({ key, name, country }) => ({ key, name, country })),
     marketOpen: open,
+    marketOpensAt: opening?.at ?? null,
     currentRodada: rodada,
     nextRodada: next,
     lastCalendarSync: lastCal?.finishedAt ?? null,

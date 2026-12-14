@@ -194,7 +194,7 @@ export default function MeuTime() {
         <Crest crest={team.crest} size={64} />
         <Link to="/perfil" title="Editar camisa" className="transition-transform hover:-rotate-3 hover:scale-105"><Kit kit={team.kit} size={60} badge={team.crest?.initials} /></Link>
         <div className="flex-1"><h1 className="h-display text-4xl">{team.name}</h1>
-          <p className="text-sm text-mute">{marketOpen ? `Mercado aberto${data.nextRodada?.lockAt ? ` · fecha ${dt(data.nextRodada.lockAt)}` : ''}` : 'Mercado fechado — rodada em andamento'}</p></div>
+          <p className="text-sm text-mute">{marketOpen ? `Mercado aberto${data.nextRodada?.lockAt ? ` · fecha ${dt(data.nextRodada.lockAt)}` : ''}` : data.marketOpensAt ? `Mercado fechado · abre ${dt(data.marketOpensAt)}` : 'Mercado fechado — rodada em andamento'}</p></div>
         <Link to="/mercado" className="btn-primary">Ir ao mercado</Link>
       </div>
       <PushBanner />
@@ -204,6 +204,16 @@ export default function MeuTime() {
         <Stat label="Saldo" value={cr(team.budget)} />
         <Stat label="Comprados" value={`${squad.length}/${maxPlayers}`} />
       </div>
+      {data.money && (
+        <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Stat label="Total valorizado" value={<span className="text-flood">{data.money.valorizado != null ? `+${cr(data.money.valorizado)}` : '—'}</span>}
+            hint={data.money.rodada ? `Rodada ${data.money.rodada}${data.money.previa ? ' · prévia com a pontuação até agora' : ''}` : 'Sem rodada encerrada ainda'} />
+          <Stat label="Total desvalorizado" value={<span className="text-coral">{data.money.desvalorizado != null ? `−${cr(Math.abs(data.money.desvalorizado))}` : '—'}</span>}
+            hint={data.money.rodada ? 'Soma dos jogadores comprados que caíram de preço' : 'Sem rodada encerrada ainda'} />
+          <Stat label={marketOpen ? 'Disponível no mercado' : 'Disponível no próximo mercado'} value={cr(data.money.disponivel)} accent
+            hint={`Saldo ${cr(data.money.saldo)} + elenco ${cr(data.money.elenco)}${data.money.tecnico ? ` + técnico ${cr(data.money.tecnico)}` : ''}`} />
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-6 [&>*]:min-w-0">
         <Section title="Sua escalação" kicker={`${starters.length}/${totalSlots || 11} titulares · ${benchIds.size}/5 reservas${saving ? ' · salvando…' : ''}`} action={

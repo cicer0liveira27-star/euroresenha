@@ -212,6 +212,59 @@ describe.skipIf(!mongo)('API EuroResenha (integração)', () => {
     expect(sell.status).toBe(200); // mercado aberto de novo
   });
 
+  it('abertura do mercado: encerra a rodada, valoriza o elenco e coroa o campeão', async () => {
+    const auth = { Authorization: `Bearer ${adminToken}` };
+    const userAuth = { Authorization: `Bearer ${token}` };
+    await M.Rodada.deleteOne({ number: 77 });
+    const team = await M.FantasyTeam.findOne({ name: 'Resenha FC' });
+    const start = new Date(Date.now() - 2 * 24 * 3600e3);
+    const rd = await M.Rodada.create({ number: 50, start, end: new Date(Date.now() + 2 * 24 * 3600e3), lockAt: start, status: 'fechada' });
+    const m = await M.Match.create({ leagueKey: 'PL', season: 2026, kickoff: new Date(Date.now() - 24 * 3600e3), home: ids.club, away: ids.club, status: 'encerrado', statsStatus: 'ok' });
+    await M.PlayerMatchStat.create({ player: ids.ATA1, match: m._id, kickoff: m.kickoff, minutes: 90, goals: 2, points: 12 });
+    await M.LineupSnapshot.create({ team: team!._id, rodada: rd._id, rodadaNumber: 50, starters: [ids.ATA1], captain: ids.ATA1, formation: '4-3-3' });
+    expect((await request(app).get('/api/meta')).body.marketOpen).toBe(false);
+    // jogo da rodada depois do horário escolhido: o servidor pede confirmação
+    const later = await M.Match.create({ leagueKey: 'PL', season: 2026, kickoff: new Date(Date.now() + 24 * 3600e3), home: ids.club, away: ids.club, status: 'agendado' });
+    const conf = await request(app).put('/api/admin/rodadas/50/abertura').set(auth).send({ openAt: new Date().toISOString() });
+    expect(conf.status).toBe(409);
+    expect(conf.body.error).toMatch(/1 jogo/);
+    expect((await M.Rodada.findOne({ number: 50 }))!.status).toBe('fechada');
+    const ok = await request(app).put('/api/admin/rodadas/50/abertura').set(auth).send({ openAt: new Date(Date.now() - 1000).toISOString(), force: true });
+    expect(ok.status).toBe(200);
+    expect(ok.body.status).toBe('pontuada');
+    expect(ok.body.champions).toMatchObject([{ name: 'Resenha FC', points: 24 }]);
+    expect((await request(app).get('/api/meta')).body.marketOpen).toBe(true);
+    await M.Match.deleteOne({ _id: later._id });
+    // parabéns: aparece até ser visto
+    const c1 = await request(app).get('/api/team/celebration').set(userAuth);
+    expect(c1.body.celebration).toMatchObject({ rodada: 50, points: 24, team: 'Resenha FC' });
+    await request(app).post('/api/team/celebration/50/seen').set(userAuth);
+    expect((await request(app).get('/api/team/celebration').set(userAuth)).body.celebration).toBeNull();
+    // valorizado/desvalorizado e quanto tem para gastar
+    const mine = await request(app).get('/api/team').set(userAuth);
+    expect(mine.body.money.rodada).toBe(50);
+    expect(mine.body.money.valorizado).toBeGreaterThan(0);
+    expect(mine.body.money.disponivel).toBeCloseTo(mine.body.money.saldo + mine.body.money.elenco + mine.body.money.tecnico, 5);
+  });
+
+  it('abertura agendada: o mercado só abre no horário escolhido', async () => {
+    const auth = { Authorization: `Bearer ${adminToken}` };
+    await M.Rodada.create({ number: 51, start: new Date(Date.now() - 3600e3), end: new Date(Date.now() + 3 * 3600e3), lockAt: new Date(Date.now() - 3600e3), status: 'fechada' });
+    const openAt = new Date(Date.now() + 3600e3);
+    const r = await request(app).put('/api/admin/rodadas/51/abertura').set(auth).send({ openAt: openAt.toISOString() });
+    expect(r.status).toBe(200);
+    expect(r.body.status).toBe('fechada');
+    expect((await M.Rodada.findOne({ number: 51 }))!.end.getTime()).toBe(openAt.getTime());
+    const meta = (await request(app).get('/api/meta')).body;
+    expect(meta.marketOpen).toBe(false);
+    expect(new Date(meta.marketOpensAt).getTime()).toBe(openAt.getTime());
+    // o horário chega
+    await M.Rodada.updateOne({ number: 51 }, { $set: { marketOpensAt: new Date(Date.now() - 1000), end: new Date(Date.now() - 1000) } });
+    await processRodadas();
+    expect((await M.Rodada.findOne({ number: 51 }))!.status).toBe('pontuada');
+    expect((await request(app).get('/api/meta')).body.marketOpen).toBe(true);
+  });
+
   it('admin altera regras de pontuação sem mexer no código', async () => {
     const auth = { Authorization: `Bearer ${adminToken}` };
     const cfg = (await request(app).get('/api/admin/config').set(auth)).body;

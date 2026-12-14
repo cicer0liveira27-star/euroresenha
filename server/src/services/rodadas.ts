@@ -5,11 +5,14 @@ import { applySubstitutions, POSITIONS, type Pos } from '../scoring/substitution
 import { coachPointsFor } from './coaches.js';
 import { Coach } from '../models/index.js';
 import { getGameConfig } from './gameConfig.js';
-import { validateLineup } from './fantasy.js';
+import { GameError, validateLineup } from './fantasy.js';
+import { NotifyLog } from '../models/index.js';
+import { sendToUser } from './push.js';
 
 /** Brasília (America/Sao_Paulo) está em UTC−3 fixo desde o fim do horário de verão (2019). */
 const BRT_OFFSET_MS = -3 * 3600 * 1000;
 const DAY = 24 * 3600 * 1000;
+const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /**
  * As 5 ligas têm calendários próprios. A rodada do EuroResenha é uma janela semanal de
@@ -62,10 +65,24 @@ export async function nextOpenRodada() {
   return Rodada.findOne({ status: 'aberta', $or: [{ lockAt: { $gt: now } }, { lockAt: null }] }).sort({ number: 1 });
 }
 
+/**
+ * O mercado está fechado enquanto alguma rodada já fechou (lockAt) e ainda não terminou. Com a
+ * "Abertura do mercado" definida pelo admin, ele só reabre no horário escolhido (marketOpensAt).
+ */
 export async function isMarketOpen() {
   const now = new Date();
-  const locked = await Rodada.findOne({ lockAt: { $lte: now }, end: { $gte: now } });
+  const locked = await Rodada.findOne({
+    lockAt: { $lte: now },
+    $or: [{ marketOpensAt: { $gt: now } }, { end: { $gte: now }, marketOpensAt: null }],
+  });
   return !locked;
+}
+
+/** Abertura do mercado agendada pelo admin que ainda não chegou (para mostrar "abre às ..."). */
+export async function scheduledMarketOpening() {
+  const now = new Date();
+  const r = await Rodada.findOne({ lockAt: { $lte: now }, marketOpensAt: { $gt: now } }).sort({ number: -1 }).select('number marketOpensAt').lean();
+  return r ? { rodada: r.number, at: r.marketOpensAt! } : null;
 }
 
 /** Pontos de cada jogador numa janela (soma das partidas reais dentro da rodada). */
@@ -164,14 +181,78 @@ export async function scoreRodada(rodada: InstanceType<typeof Rodada>, final = t
       { $match: { kickoff: { $gte: rodada.start, $lte: rodada.end }, minutes: { $gt: 0 } } },
       { $group: { _id: '$player', points: { $sum: '$points' } } },
     ]);
+    const deltas = new Map<string, number>();
     for (const r of rows) {
       const p = await Player.findById(r._id);
       if (!p) continue;
-      p.price = priceAfterRound(p.price ?? 5, r.points, p.seasonStats?.avgPoints ?? 0, cfg.pricing);
+      const before = p.price ?? 5;
+      p.price = priceAfterRound(before, r.points, p.seasonStats?.avgPoints ?? 0, cfg.pricing);
       p.set('priceChangedAt', new Date());
       await p.save();
+      deltas.set(String(p._id), round1(p.price - before));
+    }
+    // extras do encerramento: um erro aqui não pode desfazer a apuração
+    try {
+      await recordSquadPriceChanges(rodada.number, deltas);
+    } catch (e) {
+      console.error('[scoreRodada] valorização dos elencos', e);
+    }
+    try {
+      await crownChampions(rodada);
+    } catch (e) {
+      console.error('[scoreRodada] campeão da rodada', e);
     }
   }
+}
+
+
+/** Soma, por time, quanto o elenco comprado valorizou (up) e desvalorizou (down, negativo) na rodada. */
+async function recordSquadPriceChanges(rodadaNumber: number, deltas: Map<string, number>) {
+  const teams = await FantasyTeam.find().select('squad').lean();
+  for (const t of teams) {
+    let up = 0;
+    let down = 0;
+    for (const id of t.squad ?? []) {
+      const d = deltas.get(String(id)) ?? 0;
+      if (d > 0) up += d;
+      else down += d;
+    }
+    await FantasyTeam.updateOne({ _id: t._id }, { $set: { lastPriceChange: { rodadaNumber, up: round1(up), down: round1(down) } } });
+  }
+}
+
+/**
+ * Campeão da rodada: o time (ou os times, se houver empate) com mais pontos. Recebe uma notificação
+ * e, no próximo acesso, a animação de parabéns (fica pendente até ser vista).
+ */
+export async function crownChampions(rodada: InstanceType<typeof Rodada>) {
+  const snaps = await LineupSnapshot.find({ rodada: rodada._id }).select('team points').lean();
+  const max = Math.max(0, ...snaps.map((s) => s.points ?? 0));
+  if (max <= 0) return [];
+  const winners = snaps.filter((s) => (s.points ?? 0) === max).map((s) => s.team);
+  const teams = await FantasyTeam.find({ _id: { $in: winners } }).select('name owner').lean();
+  const champions = teams.map((t) => ({ team: t._id, name: t.name, points: max }));
+  await Rodada.updateOne({ _id: rodada._id }, { $set: { champions } });
+  for (const t of teams) {
+    await FantasyTeam.updateOne(
+      { _id: t._id, 'celebrations.rodada': { $ne: rodada._id } },
+      { $push: { celebrations: { rodada: rodada._id, rodadaNumber: rodada.number, points: max } } },
+    );
+    if (!t.owner) continue;
+    try {
+      await NotifyLog.create({ key: `campeao:${rodada._id}:${t._id}` });
+    } catch {
+      continue; // já avisado
+    }
+    await sendToUser(t.owner, {
+      title: `🏆 Você foi o campeão da Rodada ${rodada.number}!`,
+      body: `${t.name} fez ${String(max).replace('.', ',')} pontos, a maior pontuação da rodada. Entre para comemorar!`,
+      url: '/meu-time',
+      tag: `campeao-${rodada.number}`,
+      kind: 'gol',
+    }).catch(() => 0);
+  }
+  return champions;
 }
 
 let processing: Promise<void> | null = null;
@@ -189,7 +270,9 @@ async function runProcessRodadas() {
   const now = new Date();
   for (const r of await Rodada.find({ status: 'aberta', lockAt: { $lte: now } }).sort({ number: 1 })) await freeze(r);
   for (const r of await Rodada.find({ status: 'fechada' }).sort({ number: 1 })) {
-    if (r.end > now) {
+    // abertura do mercado definida pelo admin: no horário escolhido a rodada é encerrada de vez
+    const opening = !!r.marketOpensAt && r.marketOpensAt <= now;
+    if (r.end > now && !opening) {
       await scoreRodada(r, false); // parcial ao vivo
       continue;
     }
@@ -200,7 +283,7 @@ async function runProcessRodadas() {
       'externalIds.highlightly': { $exists: true },
     });
     const graceOver = now.getTime() - r.end.getTime() > 4 * DAY;
-    await scoreRodada(r, pending === 0 || graceOver);
+    await scoreRodada(r, opening || pending === 0 || graceOver);
   }
 }
 
@@ -222,6 +305,7 @@ export async function setRodadaLock(number: number, lockAt: Date) {
   let removed = 0;
   if (reopen && r.status === 'fechada') {
     r.status = 'aberta';
+    r.marketOpensAt = undefined; // a abertura agendada deixa de valer: a rodada nem começou
     removed = (await LineupSnapshot.deleteMany({ rodada: r._id })).deletedCount ?? 0;
     const teams = await FantasyTeam.find().select('_id');
     for (const t of teams) {
@@ -231,4 +315,40 @@ export async function setRodadaLock(number: number, lockAt: Date) {
   }
   await r.save();
   return { number, lockAt, status: r.status, reopened: reopen, snapshotsRemoved: removed };
+}
+
+/**
+ * "Abertura do mercado": encerra uma rodada em andamento e define quando o mercado abre de novo.
+ * - Se o horário for antes do fim da rodada, a rodada passa a terminar nele (jogos depois não contam).
+ * - Se o horário já passou, a rodada é encerrada na hora: pontuação final, valorização dos jogadores
+ *   e campeão da rodada. Se ainda não chegou, isso acontece no horário escolhido.
+ * - Se houver jogos depois do horário ou sem estatística lida, só segue com force (o admin confirma).
+ */
+export async function setMarketOpening(number: number, openAt: Date, opts: { force?: boolean } = {}) {
+  const r = await Rodada.findOne({ number });
+  if (!r) throw new GameError(`Rodada ${number} não encontrada.`, 404);
+  if (r.status === 'aberta') throw new GameError(`O mercado da rodada ${number} ainda não fechou.`);
+  if (r.status === 'pontuada') throw new GameError(`Rodada ${number} já foi encerrada.`);
+  if (r.lockAt && openAt <= r.lockAt) throw new GameError('A abertura precisa ser depois do fechamento do mercado da rodada.');
+  const next = await Rodada.findOne({ number: { $gt: number } }).sort({ number: 1 }).select('number lockAt').lean();
+  if (next?.lockAt && openAt >= next.lockAt) throw new GameError(`A abertura precisa ser antes do fechamento do mercado da rodada ${next.number}.`);
+  const end = openAt < r.end ? openAt : r.end;
+  const live = { $nin: ['adiado', 'cancelado'] as ('adiado' | 'cancelado')[] };
+  const after = openAt < r.end ? await Match.countDocuments({ kickoff: { $gt: openAt, $lte: r.end }, status: live }) : 0;
+  const pending = await Match.countDocuments({ kickoff: { $gte: r.start, $lte: end }, status: live, statsStatus: 'pendente' });
+  if ((after || pending) && !opts.force) {
+    const parts = [
+      after ? `${after} jogo(s) desta rodada depois desse horário (não vão contar pontos)` : '',
+      pending ? `${pending} jogo(s) ainda sem estatística lida` : '',
+    ].filter(Boolean);
+    throw new GameError(`Ainda há ${parts.join(' e ')}. Confirme para encerrar mesmo assim.`, 409);
+  }
+  r.marketOpensAt = openAt;
+  r.end = end;
+  r.manual = true;
+  await r.save();
+  const now = new Date();
+  await scoreRodada(r, openAt <= now); // encerra agora ou só atualiza a parcial até o horário
+  const saved = await Rodada.findById(r._id).lean();
+  return { number, marketOpensAt: openAt, end, status: saved?.status ?? r.status, champions: saved?.champions ?? [], jogosDepois: after, semEstatistica: pending };
 }

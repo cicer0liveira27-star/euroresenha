@@ -8,7 +8,7 @@ import { ah, parse } from '../middleware/errors.js';
 import { usageToday } from '../providers/http.js';
 import { getGameConfig, updateGameConfig } from '../services/gameConfig.js';
 import { repriceAfterConfigChange, rescoreAll } from '../services/players.js';
-import { processRodadas, rebuildRodadas, scoreRodada, setRodadaLock } from '../services/rodadas.js';
+import { processRodadas, rebuildRodadas, scoreRodada, setMarketOpening, setRodadaLock } from '../services/rodadas.js';
 import { currentSync, runDailyBudget, syncCalendar, syncMatchStats, syncPhotos, syncProfiles, syncWikidataPositions, syncStatsMatches } from '../services/sync.js';
 import { GameError, recomputeBudgets } from '../services/fantasy.js';
 import { background } from '../utils/background.js';
@@ -170,6 +170,12 @@ r.put('/rodadas/:number/fechamento', ah(async (req, res) => {
   } catch (e) {
     throw new GameError((e as Error).message);
   }
+}));
+
+/** Abertura do mercado: encerra a rodada em andamento e define quando o mercado abre de novo. */
+r.put('/rodadas/:number/abertura', ah(async (req, res) => {
+  const body = parse(z.object({ openAt: z.coerce.date(), force: z.boolean().optional() }), req.body);
+  res.json(await setMarketOpening(Number(req.params.number), body.openAt, { force: body.force }));
 }));
 
 /** Foto definida pelo admin (URL https de imagem que ele tem direito de usar). url vazio/null volta ao automático. */
