@@ -188,6 +188,8 @@ export default function MeuTime() {
     subNotes[inn] = `entrou no lugar de ${byId.get(out)?.name ?? 'titular'}`;
   }
   const maxPlayers = meta?.rules?.squad?.maxPlayers ?? 16;
+  // Só os titulares são comprados: os reservas não custam saldo, só precisam cumprir os requisitos do banco.
+  const titularSlots = Object.values(need).reduce((a, n) => a + (n ?? 0), 0) || 11;
 
   return (
     <div>
@@ -206,7 +208,7 @@ export default function MeuTime() {
         <Stat label="Pontos totais" value={pts(team.totalPoints)} accent />
         <Stat label="Parcial da rodada" value={data.livePoints != null ? pts(data.livePoints) : '—'} />
         <Stat label="Saldo" value={cr(team.budget)} />
-        <Stat label="Comprados" value={`${squad.length}/${maxPlayers}`} />
+        <Stat label="Comprados" value={`${starters.length}/${titularSlots}`} />
       </div>
       {data.money && (
         <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
