@@ -4,7 +4,7 @@ import { autoPlace, benchFromTeam, POSITIONS } from '../lib/lineup';
 import { RotateCcw, Search } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApi, useToast } from '../lib/hooks';
-import { cr, LEAGUE_NAME, POS_LABEL, STATUS_LABEL } from '../lib/format';
+import { ACTIVE_LEAGUE_NAME, cr, POS_LABEL, STATUS_LABEL } from '../lib/format';
 import { Empty, ErrorBox, Loading, Pager, Section, Toast } from '../components/ui';
 import { PlayerCard } from '../components/PlayerCard';
 import { SellAllButton } from '../components/SellAllButton';
@@ -69,7 +69,7 @@ export default function Mercado() {
         )}
         <div className="card mb-5 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
           <div className="sm:col-span-2"><label className="label">Nome</label><div className="relative"><Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mute" /><input className="input pl-9" placeholder="Buscar jogador…" value={q} onChange={(e) => setQ(e.target.value)} /></div></div>
-          <div><label className="label">Liga</label><select className="input" value={f.league} onChange={(e) => setF({ ...f, league: e.target.value, club: '', page: 1 })}><option value="">Todas</option>{Object.entries(LEAGUE_NAME).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          <div><label className="label">Liga</label><select className="input" value={f.league} onChange={(e) => setF({ ...f, league: e.target.value, club: '', page: 1 })}><option value="">Todas</option>{Object.entries(ACTIVE_LEAGUE_NAME).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           <div><label className="label">Clube</label><select className="input" value={f.club} onChange={set('club')}><option value="">Todos</option>{(clubs ?? []).map((c: any) => <option key={c._id} value={c._id}>{c.name}</option>)}</select></div>
           <div><label className="label">Posição</label><select className="input" value={f.position} onChange={set('position')}><option value="">Todas</option>{Object.entries(POS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           <div><label className="label">Status</label><select className="input" value={f.status} onChange={set('status')}><option value="">Todos</option>{Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>

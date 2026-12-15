@@ -7,6 +7,7 @@ import { Coach } from '../models/index.js';
 import { getGameConfig } from './gameConfig.js';
 import { GameError, validateLineup } from './fantasy.js';
 import { NotifyLog } from '../models/index.js';
+import { countingMatches } from '../config/leagues.js';
 import { sendToUser } from './push.js';
 
 /** Brasília (America/Sao_Paulo) está em UTC−3 fixo desde o fim do horário de verão (2019). */
@@ -29,7 +30,7 @@ export function weekWindow(date: Date) {
 }
 
 export async function rebuildRodadas() {
-  const matches = await Match.find({ status: { $ne: 'cancelado' }, kickoff: { $ne: null } }).sort({ kickoff: 1 }).select('kickoff').lean();
+  const matches = await Match.find(countingMatches({ status: { $ne: 'cancelado' }, kickoff: { $ne: null } })).sort({ kickoff: 1 }).select('kickoff').lean();
   const windows = new Map<number, { start: Date; end: Date; lockAt: Date }>();
   for (const m of matches) {
     const w = weekWindow(m.kickoff!);
@@ -374,11 +375,11 @@ export async function opponentsForClubs(clubIds: unknown[]): Promise<Record<stri
   const start = r?.start ?? now;
   const end = r?.end ?? new Date(now.getTime() + 10 * DAY);
   const objIds = ids.map((id) => new Types.ObjectId(id));
-  const matches = await Match.find({
+  const matches = await Match.find(countingMatches({
     kickoff: { $gte: start, $lte: end },
-    status: { $nin: ['cancelado', 'adiado'] as ('cancelado' | 'adiado')[] },
+    status: { $nin: ['cancelado', 'adiado'] },
     $or: [{ home: { $in: objIds } }, { away: { $in: objIds } }],
-  })
+  }))
     .sort({ kickoff: 1 })
     .select('home away kickoff status')
     .populate('home', 'name shortName crest')

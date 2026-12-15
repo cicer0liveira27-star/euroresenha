@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { FantasyTeam, Player, Transaction, type Position } from '../models/index.js';
 import type { GameConfigData } from './gameConfig.js';
+import { isActiveLeague, leagueByKey } from '../config/leagues.js';
 
 export class GameError extends Error {
   constructor(message: string, public status = 400) {
@@ -14,11 +15,12 @@ export async function loadSquad(team: Team) {
   return Player.find({ _id: { $in: team.squad } }).populate('club').lean();
 }
 
-/** Regras de elenco: tamanho máximo, limite por posição e por clube, só jogadores ativos das 5 ligas. */
+/** Regras de elenco: tamanho máximo, limite por posição e por clube, só jogadores ativos das ligas em jogo. */
 export async function canBuy(team: Team, playerId: string, cfg: GameConfigData) {
   const player = await Player.findById(playerId);
   if (!player) throw new GameError('Jogador não encontrado.', 404);
-  if (!player.active) throw new GameError('Jogador não está mais nas 5 ligas.');
+  if (!player.active) throw new GameError('Jogador não está mais nas ligas do EuroResenha.');
+  if (!isActiveLeague(player.leagueKey)) throw new GameError(`A ${leagueByKey(player.leagueKey ?? '')?.name ?? 'liga'} saiu do EuroResenha: jogadores dela não podem ser contratados.`);
   if (!player.position) throw new GameError('Posição do jogador ainda não informada pela fonte.');
   if (team.squad.some((id) => String(id) === String(player._id))) throw new GameError('Jogador já está no seu elenco.');
   if (team.squad.length >= cfg.squad.maxPlayers) throw new GameError(`Elenco completo (${cfg.squad.maxPlayers} jogadores). Venda alguém antes.`);
@@ -148,8 +150,9 @@ export async function sanitizeBench(squad: unknown[], starters: unknown[], bench
   if (!bench) return out;
   const starterIds = new Set(starters.map(String));
   const ids = Object.values(bench).filter((v): v is string => !!v && Types.ObjectId.isValid(v));
-  const players = await Player.find({ _id: { $in: [...ids, ...[...starterIds].filter((i) => Types.ObjectId.isValid(i))] } }).select('position price active').lean();
-  const activeIds = new Set(players.filter((p) => p.active !== false).map((p) => String(p._id)));
+  const players = await Player.find({ _id: { $in: [...ids, ...[...starterIds].filter((i) => Types.ObjectId.isValid(i))] } }).select('position price active leagueKey').lean();
+  // reserva só de liga em jogo (um reserva da Bundesliga/Ligue 1 nunca entraria pontuando)
+  const activeIds = new Set(players.filter((p) => p.active !== false && isActiveLeague(p.leagueKey)).map((p) => String(p._id)));
   const posOf = new Map(players.map((p) => [String(p._id), p.position]));
   const priceOf = new Map(players.map((p) => [String(p._id), p.price ?? 0]));
   // reserva custa no máximo o titular mais caro da mesma posição

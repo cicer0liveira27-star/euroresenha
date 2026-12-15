@@ -5,7 +5,7 @@ import type { Kit as KitT } from '../lib/kit';
 import { cr, pts } from '../lib/format';
 import { NextMatch, type NextMatchInfo } from './NextMatch';
 
-export interface SlotPlayer { _id: string; name: string; photo?: string; position?: string; price?: number; club?: { shortName?: string; name?: string; crest?: string } | null; nextMatches?: NextMatchInfo[] }
+export interface SlotPlayer { _id: string; name: string; photo?: string; position?: string; price?: number; club?: { shortName?: string; name?: string; crest?: string } | null; nextMatches?: NextMatchInfo[]; leagueRemoved?: boolean }
 export interface Slot { pos: string; index: number; player: SlotPlayer | null; bench?: boolean }
 
 const SHORT: Record<string, string> = { GOL: 'GOL', ZAG: 'ZAG', LAT: 'LAT', MEI: 'MEI', ATA: 'ATA' };
@@ -66,7 +66,9 @@ export function SlotList({ slots, bench, captain, luxury, disabled, onSlot, onLu
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold">{s.player.name}{captain === s.player._id && <span className="ml-1.5 rounded bg-flood px-1 text-[10px] font-black text-pitch-950">C</span>}</span>
               {info && <LiveLine p={s.player} info={info} note={notes?.[s.player._id]} />}
-              <NextMatch matches={s.player.nextMatches} className="mt-0.5" />
+              {s.player.leagueRemoved
+                ? <span className="mt-0.5 block text-[11px] font-semibold text-amber-300">Liga saiu do jogo: não pontua mais, venda para liberar o saldo</span>
+                : <NextMatch matches={s.player.nextMatches} className="mt-0.5" />}
             </span>
             {info
               ? <span className={`text-sm font-black ${(info[s.player._id]?.points ?? 0) < 0 ? 'text-coral' : 'text-flood'}`}>{pts(info[s.player._id]?.points ?? 0)}</span>

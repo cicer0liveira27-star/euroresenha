@@ -1,4 +1,5 @@
 import { consumeDaily } from './http.js';
+import { isActiveLeague } from '../config/leagues.js';
 
 /**
  * API-Football (API-Sports): a estatística ao vivo de todos os jogadores — todos os scouts que
@@ -62,9 +63,9 @@ export class ApiFootball {
     return body as T;
   }
 
-  /** Todos os jogos ao vivo das 5 ligas, com os lances (1 requisição). */
+  /** Todos os jogos ao vivo das ligas em jogo, com os lances (1 requisição). */
   async liveFixtures(): Promise<AfFixture[]> {
-    const ids = Object.values(AF_LEAGUES).join('-');
+    const ids = Object.entries(AF_LEAGUES).filter(([k]) => isActiveLeague(k)).map(([, v]) => v).join('-');
     const r = await this.get<{ response?: AfFixture[] }>(`/fixtures?live=${ids}`);
     return r.response ?? [];
   }

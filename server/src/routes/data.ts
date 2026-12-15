@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { SEASON_LABEL, env } from '../config/env.js';
-import { LEAGUES, LEAGUE_KEYS } from '../config/leagues.js';
+import { ACTIVE_LEAGUES, ACTIVE_LEAGUE_KEYS, countingMatches, LEAGUE_KEYS } from '../config/leagues.js';
 import { Club, Coach, Match, Player, PlayerMatchStat, Rodada, SyncLog } from '../models/index.js';
 import { ah, parse } from '../middleware/errors.js';
 import { currentRodada, isMarketOpen, nextOpenRodada, scheduledMarketOpening, withOpponents } from '../services/rodadas.js';
@@ -18,14 +18,14 @@ r.get('/meta', ah(async (_req, res) => {
     currentRodada(),
     nextOpenRodada(),
     isMarketOpen(),
-    Promise.all([Player.countDocuments({ active: true }), Club.countDocuments({ active: true }), Match.countDocuments()]),
+    Promise.all([Player.countDocuments({ active: true, leagueKey: { $in: ACTIVE_LEAGUE_KEYS } }), Club.countDocuments({ active: true, leagueKey: { $in: ACTIVE_LEAGUE_KEYS } }), Match.countDocuments({ leagueKey: { $in: ACTIVE_LEAGUE_KEYS } })]),
     scheduledMarketOpening(),
   ]);
   const cfg = await getGameConfig();
   res.json({
     name: 'EuroResenha',
     season: SEASON_LABEL,
-    leagues: LEAGUES.map(({ key, name, country }) => ({ key, name, country })),
+    leagues: ACTIVE_LEAGUES.map(({ key, name, country }) => ({ key, name, country })),
     marketOpen: open,
     marketOpensAt: opening?.at ?? null,
     currentRodada: rodada,
@@ -40,15 +40,15 @@ r.get('/meta', ah(async (_req, res) => {
 }));
 
 r.get('/clubs', ah(async (req, res) => {
-  const league = typeof req.query.league === 'string' && LEAGUE_KEYS.includes(req.query.league as any) ? req.query.league : undefined;
-  const clubs = await Club.find({ active: true, ...(league ? { leagueKey: league } : {}) }).sort({ name: 1 }).lean();
+  const league = typeof req.query.league === 'string' && ACTIVE_LEAGUE_KEYS.includes(req.query.league as any) ? req.query.league : undefined;
+  const clubs = await Club.find({ active: true, leagueKey: league ?? { $in: ACTIVE_LEAGUE_KEYS } }).sort({ name: 1 }).lean();
   res.json(clubs);
 }));
 
 const playersQuery = z.object({
   q: z.string().trim().max(60).optional(),
   club: z.string().regex(/^[a-f0-9]{24}$/).optional(),
-  league: z.enum(LEAGUE_KEYS as [string, ...string[]]).optional(),
+  league: z.enum(ACTIVE_LEAGUE_KEYS as [string, ...string[]]).optional(),
   position: z.enum(['GOL', 'ZAG', 'LAT', 'MEI', 'ATA']).optional(),
   nationality: z.string().trim().max(60).optional(),
   status: z.enum(['ativo', 'lesionado', 'suspenso', 'indisponivel', 'nao_informado']).optional(),
@@ -70,8 +70,8 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Técnicos ativos (mercado de técnicos). */
 r.get('/coaches', ah(async (req, res) => {
   const q = parse(z.object({ league: z.string().optional(), q: z.string().optional(), sort: z.enum(['-points', '-avg', 'price', '-price', 'name']).default('-points'), maxPrice: z.coerce.number().optional() }), req.query);
-  const filter: Record<string, unknown> = { active: true };
-  if (q.league) filter.leagueKey = q.league;
+  const filter: Record<string, unknown> = { active: true, leagueKey: { $in: ACTIVE_LEAGUE_KEYS } };
+  if (q.league && ACTIVE_LEAGUE_KEYS.includes(q.league as any)) filter.leagueKey = q.league;
   if (q.maxPrice != null) filter.price = { $lte: q.maxPrice };
   if (q.q) filter.normName = { $regex: q.q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[.*+?^${}()|[\]\\]/g, '') };
   const sortMap: Record<string, Record<string, 1 | -1>> = { '-points': { 'seasonStats.points': -1 }, '-avg': { 'seasonStats.avgPoints': -1 }, price: { price: 1 }, '-price': { price: -1 }, name: { name: 1 } };
@@ -81,7 +81,8 @@ r.get('/coaches', ah(async (req, res) => {
 
 r.get('/players', ah(async (req, res) => {
   const q = parse(playersQuery, req.query);
-  const filter: Record<string, unknown> = { active: true, position: { $exists: true } };
+  // mercado: só jogadores das ligas em jogo
+  const filter: Record<string, unknown> = { active: true, position: { $exists: true }, leagueKey: { $in: ACTIVE_LEAGUE_KEYS } };
   if (q.q) {
     const re = new RegExp(escapeRe(stripAccents(q.q).toLowerCase()), 'i');
     filter.$or = [{ normName: re }, { name: new RegExp(escapeRe(q.q), 'i') }, { fullName: new RegExp(escapeRe(q.q), 'i') }];
@@ -102,7 +103,7 @@ r.get('/players', ah(async (req, res) => {
 }));
 
 r.get('/players/nationalities', ah(async (_req, res) => {
-  const list = await Player.distinct('nationality', { active: true, nationality: { $nin: [null, ''] } });
+  const list = await Player.distinct('nationality', { active: true, leagueKey: { $in: ACTIVE_LEAGUE_KEYS }, nationality: { $nin: [null, ''] } });
   res.json(list.sort());
 }));
 
@@ -148,7 +149,8 @@ r.get('/matches', ah(async (req, res) => {
     }
   }
   if (from || to) filter.kickoff = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
-  const items = await Match.find(filter).sort({ kickoff: q.order === 'asc' ? 1 : -1 }).limit(q.limit).populate('home away', 'name shortName crest tla').lean();
+  // só jogos que contam: ligas em jogo, ou Bundesliga/Ligue 1 até a rodada 15
+  const items = await Match.find(countingMatches(filter)).sort({ kickoff: q.order === 'asc' ? 1 : -1 }).limit(q.limit).populate('home away', 'name shortName crest tla').lean();
   res.json(items);
 }));
 

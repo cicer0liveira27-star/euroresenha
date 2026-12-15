@@ -30,7 +30,7 @@ export default function Rodadas() {
         {r && <p className="mt-2 text-sm text-mute">Rodada {r.number}: {dt(r.start)} a {dt(r.end)} · {ST[r.status]} {r.lockAt && `· mercado fecha ${dt(r.lockAt)}`}</p>}
       </Section>
       <div className="grid gap-6 xl:grid-cols-2">
-        <Section title="Partidas" kicker={`${matches?.length ?? 0} jogos nas 5 ligas`}>
+        <Section title="Partidas" kicker={`${matches?.length ?? 0} jogos na rodada`}>
           {!matches ? <Loading /> : <div className="card divide-y divide-white/6">{matches.map((m) => <MatchRow key={m._id} m={m} />)}</div>}
         </Section>
         <Section title="Pontuação dos jogadores" kicker="Dados reais da rodada">

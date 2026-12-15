@@ -9,6 +9,8 @@ export const STATUS_COLOR: Record<string, string> = { ativo: 'bg-emerald-400/15 
 export const MATCH_STATUS: Record<string, string> = { agendado: 'Agendado', ao_vivo: 'Ao vivo', encerrado: 'Encerrado', adiado: 'Adiado', cancelado: 'Cancelado' };
 export const LEAGUE_FLAG: Record<string, string> = { PL: '🏴󠁧󠁢󠁥󠁮󠁧󠁿', PD: '🇪🇸', SA: '🇮🇹', BL1: '🇩🇪', FL1: '🇫🇷' };
 export const LEAGUE_NAME: Record<string, string> = { PL: 'Premier League', PD: 'La Liga', SA: 'Serie A', BL1: 'Bundesliga', FL1: 'Ligue 1' };
+/** Ligas em jogo desde a rodada 16 (Bundesliga e Ligue 1 ficam só no histórico). */
+export const ACTIVE_LEAGUE_NAME: Record<string, string> = { PL: 'Premier League', PD: 'La Liga', SA: 'Serie A' };
 
 export const cr = (n?: number | null) => (n == null ? NI : `${n.toFixed(1)} CR`);
 export const pts = (n?: number | null) => (n == null ? '—' : (Math.round(n * 10) / 10).toLocaleString('pt-BR'));

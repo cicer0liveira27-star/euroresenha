@@ -1,5 +1,5 @@
 import { env } from '../config/env.js';
-import { LEAGUES, type LeagueDef } from '../config/leagues.js';
+import { ACTIVE_LEAGUES, ACTIVE_LEAGUE_KEYS, countingMatches, type LeagueDef } from '../config/leagues.js';
 import { Club, Competition, Match, Player, PlayerMatchStat, ProviderMap, Rodada, SyncLog } from '../models/index.js';
 import { getCalendarProvider, getStatsProvider } from '../providers/index.js';
 import { WikimediaPhotos } from '../providers/wikimedia.js';
@@ -65,8 +65,8 @@ async function guarded<T>(name: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** 1) Calendário: clubes e partidas das 5 ligas pela fonte de calendário (padrão: football-data.org). */
-export async function syncCalendar(trigger: Trigger = 'manual', leagues: LeagueDef[] = LEAGUES) {
+/** 1) Calendário: clubes e partidas das ligas em jogo pela fonte de calendário (padrão: football-data.org). */
+export async function syncCalendar(trigger: Trigger = 'manual', leagues: LeagueDef[] = ACTIVE_LEAGUES) {
   return guarded('calendario', async () => {
     const provider = getCalendarProvider();
     const run = new Run(provider.name, 'calendario', trigger);
@@ -151,7 +151,7 @@ export async function syncStatsMatches(trigger: Trigger = 'manual') {
     const run = new Run(provider.name, 'partidas-estatisticas', trigger);
     await run.start();
     try {
-      for (const lg of LEAGUES) {
+      for (const lg of ACTIVE_LEAGUES) {
         try {
           const leagueId = await highlightlyLeagueId(provider, lg);
           if (!leagueId) {
@@ -205,7 +205,7 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
     if (!liveMatchIds && trigger === 'manual') {
       // botão do admin: guarda 2 leituras para cada jogo da rodada que ainda vai acabar hoje
       const dayEnd = new Date(); dayEnd.setUTCHours(23, 59, 59, 999);
-      const toFinish = await Match.countDocuments({ kickoff: { $gte: new Date(Date.now() - 3 * 3600000), $lte: dayEnd }, statsStatus: 'pendente' });
+      const toFinish = await Match.countDocuments(countingMatches({ kickoff: { $gte: new Date(Date.now() - 3 * 3600000), $lte: dayEnd }, statsStatus: 'pendente' }));
       const left = (env.HIGHLIGHTLY_DAILY_LIMIT ?? 100) - (await usageToday('highlightly'));
       maxMatches = Math.max(0, Math.min(maxMatches, Math.floor((left - toFinish * 2) / 2)));
     }
@@ -213,7 +213,7 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
       // parcial: jogos em andamento escolhidos por quem chamou; final: encerrados ainda sem estatística
       const pending = liveMatchIds
         ? await Match.find({ _id: { $in: liveMatchIds }, 'externalIds.highlightly': { $exists: true } })
-        : await Match.find({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true }, kickoff: { $gte: await statsSince() } })
+        : await Match.find(countingMatches({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true }, kickoff: { $gte: await statsSince() } }))
             .sort({ kickoff: -1 })
             .limit(maxMatches);
       for (const match of pending) {
@@ -322,7 +322,7 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
           run.err(e, `partida ${match.externalIds?.highlightly}`);
         }
       }
-      run.summary.partidasPendentesRestantes = await Match.countDocuments({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true }, kickoff: { $gte: await statsSince() } });
+      run.summary.partidasPendentesRestantes = await Match.countDocuments(countingMatches({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true }, kickoff: { $gte: await statsSince() } }));
       return await run.finish(provider.requests);
     } catch (e) {
       run.err(e, 'geral');
@@ -346,10 +346,10 @@ export async function syncProfiles(trigger: Trigger = 'manual', max = 20, onlyGe
       // A súmula (box-score) só diz "Defender"/"Midfielder"; a posição exata (lateral x zagueiro)
       // vem do perfil. 'posicoes' busca primeiro quem ainda só tem a posição genérica.
       const players = onlyGenericPosition
-        ? await Player.find({ 'externalIds.highlightly': { $exists: true }, active: true, positionLocked: { $ne: true }, $or: [{ positionDetail: null }, { positionDetail: '' }], profileSyncedAt: null })
+        ? await Player.find({ 'externalIds.highlightly': { $exists: true }, active: true, leagueKey: { $in: ACTIVE_LEAGUE_KEYS }, positionLocked: { $ne: true }, $or: [{ positionDetail: null }, { positionDetail: '' }], profileSyncedAt: null })
             .sort({ price: -1, 'seasonStats.minutes': -1 })
             .limit(max)
-        : await Player.find({ 'externalIds.highlightly': { $exists: true }, $or: [{ profileSyncedAt: null }, { profileSyncedAt: { $lt: staleBefore } }, { status: 'lesionado', profileSyncedAt: { $lt: new Date(Date.now() - 24 * 3600 * 1000) } }] })
+        : await Player.find({ 'externalIds.highlightly': { $exists: true }, leagueKey: { $in: ACTIVE_LEAGUE_KEYS }, $or: [{ profileSyncedAt: null }, { profileSyncedAt: { $lt: staleBefore } }, { status: 'lesionado', profileSyncedAt: { $lt: new Date(Date.now() - 24 * 3600 * 1000) } }] })
             .sort({ profileSyncedAt: 1, 'seasonStats.minutes': -1 })
             .limit(max);
       const activeClubs = await Club.find({ active: true }).lean();
@@ -472,6 +472,7 @@ export async function syncPhotos(trigger: Trigger = 'manual', max = 60, timeBudg
       const recheck = new Date(Date.now() - 30 * 24 * 3600 * 1000);
       const players = await Player.find({
         active: true,
+        leagueKey: { $in: ACTIVE_LEAGUE_KEYS },
         photoSource: { $ne: 'manual' },
         $and: [
           { $or: [{ photo: null }, { photo: '' }, { photo: { $exists: false } }] },
@@ -564,7 +565,7 @@ export async function refreshLiveRodada() {
       await run.start();
       const pk = cal.name === 'football-data' ? 'footballData' : 'highlightly';
       try {
-        for (const lg of LEAGUES) {
+        for (const lg of ACTIVE_LEAGUES) {
           try {
             const ms = await cal.fetchMatches(lg, env.SEASON_YEAR);
             for (const m of ms) {
@@ -592,16 +593,16 @@ export async function refreshLiveRodada() {
     return null; // outra sincronização em andamento: tenta no próximo ciclo
   }
   const win = { kickoff: { $gte: rodada.start, $lte: rodada.end } };
-  const pending = await Match.countDocuments({ ...win, status: 'encerrado', statsStatus: 'pendente' });
+  const pending = await Match.countDocuments(countingMatches({ ...win, status: 'encerrado', statsStatus: 'pendente' }));
   if (pending > 0) out.estatisticas = await syncMatchStats('automatico', 5).catch((e) => String(e));
   // Parcial com o jogo rolando, dentro da cota grátis: até 3 leituras por jogo, sempre guardando 2 leituras por jogo que ainda vai terminar hoje (box-score + gols contra).
   const limit = env.HIGHLIGHTLY_DAILY_LIMIT ?? 100;
   const used = await usageToday('highlightly');
   const dayEnd = new Date(); dayEnd.setUTCHours(23, 59, 59, 999);
-  const toFinish = await Match.countDocuments({ kickoff: { $gte: new Date(Math.max(rodada.start.getTime(), now - 36 * 3600000)), $lte: dayEnd }, statsStatus: 'pendente', status: { $in: ['agendado', 'ao_vivo', 'encerrado'] } });
+  const toFinish = await Match.countDocuments(countingMatches({ kickoff: { $gte: new Date(Math.max(rodada.start.getTime(), now - 36 * 3600000)), $lte: dayEnd }, statsStatus: 'pendente', status: { $in: ['agendado', 'ao_vivo', 'encerrado'] } }));
   let budget = limit - used - toFinish * 2;
   if (budget > 0) {
-    const live = await Match.find({ ...win, status: 'ao_vivo', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } }).select('kickoff liveReads liveReadAt').lean();
+    const live = await Match.find(countingMatches({ ...win, status: 'ao_vivo', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true } })).select('kickoff liveReads liveReadAt').lean();
     const due = live.filter((m) => {
       const mins = (now - new Date(m.kickoff!).getTime()) / 60000;
       const reads = (m as any).liveReads ?? 0;
