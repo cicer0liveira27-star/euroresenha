@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { Match, Player, PlayerMatchStat, SyncLog } from '../models/index.js';
+import { isActiveLeague } from '../config/leagues.js';
 import { GOAL_LEAGUES, GoalApi, eventTally, goalPlayerLines, type GoalFixture } from '../providers/goalApi.js';
 import { usageToday } from '../providers/http.js';
 import { scoreLine } from '../scoring/engine.js';
@@ -25,7 +26,7 @@ export async function refreshGoalApiLive(rodada: { start?: Date | null; end?: Da
     kickoff: { $gte: since, $lte: new Date(now + 60000) },
     statsStatus: 'pendente',
     status: { $in: ['ao_vivo', 'encerrado', 'agendado'] },
-    leagueKey: { $in: Object.keys(GOAL_LEAGUES) },
+    leagueKey: { $in: Object.keys(GOAL_LEAGUES).filter(isActiveLeague) },
   }).populate('home away', 'name shortName tla');
   // em jogo (ou começou há < 2h15) e encerrados sem leitura final
   // A estatística de jogador da GOAL API às vezes atrasa: o jogo só fecha quando ela chega ao fim
@@ -40,7 +41,7 @@ export async function refreshGoalApiLive(rodada: { start?: Date | null; end?: Da
   const lastToday = await Match.findOne({ kickoff: { $gte: new Date(now - 135 * 60000), $lte: dayEnd } }).sort({ kickoff: -1 }).select('kickoff').lean();
   const minutesLeft = lastToday?.kickoff ? Math.max(15, (new Date(lastToday.kickoff).getTime() + 125 * 60000 - now) / 60000) : 15;
   // custo por ciclo ≈ 1,2 requisição por jogo rolando; jogos de hoje que ainda vão começar entram na conta
-  const upcoming = await Match.countDocuments({ kickoff: { $gt: new Date(now), $lte: dayEnd }, leagueKey: { $in: Object.keys(GOAL_LEAGUES) } });
+  const upcoming = await Match.countDocuments({ kickoff: { $gt: new Date(now), $lte: dayEnd }, leagueKey: { $in: Object.keys(GOAL_LEAGUES).filter(isActiveLeague) } });
   const perTick = Math.max(1, live.length * 2);
   const budget = quotaLeft - finals.length * 2 - upcoming * 6;
   const every = Math.min(15, Math.max(3, (minutesLeft * perTick) / Math.max(1, budget)));

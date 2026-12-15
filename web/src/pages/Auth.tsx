@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../lib/auth';
-import { LEAGUE_FLAG, LEAGUE_NAME } from '../lib/format';
+import { ACTIVE_LEAGUE_NAME, LEAGUE_FLAG } from '../lib/format';
 
 export default function AuthPage() {
   const { user, login, register } = useAuth();
@@ -28,9 +28,9 @@ export default function AuthPage() {
         <div className="relative text-xs font-bold tracking-[0.3em] text-flood">TEMPORADA 2026/2027</div>
         <div className="relative">
           <img src="/logo.webp" alt="EuroResenha" width={320} height={320} className="h-80 w-80" />
-          <p className="mt-6 max-w-md text-chalk/80">Fantasy das cinco grandes ligas europeias com jogadores reais e pontuação pelos eventos de cada partida.</p>
+          <p className="mt-6 max-w-md text-chalk/80">Fantasy da Premier League, La Liga e Serie A com jogadores reais e pontuação pelos eventos de cada partida.</p>
           <ul className="mt-6 flex flex-wrap gap-2">
-            {Object.entries(LEAGUE_NAME).map(([k, v]) => (
+            {Object.entries(ACTIVE_LEAGUE_NAME).map(([k, v]) => (
               <li key={k} className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-pitch-950/60 px-3 py-1 text-xs font-semibold backdrop-blur">
                 <span aria-hidden>{LEAGUE_FLAG[k]}</span>{v}
               </li>

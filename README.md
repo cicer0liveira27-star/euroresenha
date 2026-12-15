@@ -1,6 +1,6 @@
 # ⚽ EuroResenha — Fantasy 2026/2027
 
-Fantasy football das 5 grandes ligas europeias (Premier League, La Liga, Serie A, Bundesliga e Ligue 1), com **jogadores reais** e **pontuação calculada a partir dos eventos reais** de cada partida. Moeda fictícia: **Créditos (CR)**.
+Fantasy football da Premier League, La Liga e Serie A (até a rodada 15 também Bundesliga e Ligue 1), com **jogadores reais** e **pontuação calculada a partir dos eventos reais** de cada partida. Moeda fictícia: **Créditos (CR)**.
 
 - Dados de calendário e resultados: **football-data.org**
 - Jogadores, estatísticas por partida, perfis e lesões: **Highlightly**
@@ -89,6 +89,7 @@ O projeto está ligado à Vercel: **cada push na `main` publica sozinho**.
 - **Rodada EuroResenha**: de terça a segunda (horário de Brasília). O mercado fecha no primeiro jogo da rodada.
 - **Abertura do mercado** (Admin → Sincronização): encerra a rodada em andamento no horário escolhido. A pontuação fica final, os jogadores valorizam/desvalorizam, o time que mais pontuou recebe uma notificação e uma animação de parabéns no próximo acesso, e o mercado só reabre nesse horário.
 - **Vender time todo** (Meu time e Mercado): com o mercado aberto, vende de uma vez todos os titulares e o técnico pelo preço atual; o valor volta para o saldo. Os reservas continuam no banco (não custam saldo).
+- **Ligas em jogo** (`server/src/config/leagues.ts`): desde a rodada 16 só Premier League, La Liga e Serie A. Bundesliga e Ligue 1 ficam no histórico: os jogos delas até a rodada 15 continuam valendo, mas saem do calendário, do mercado, das sincronizações e da pontuação. Quem ainda tem jogador delas no elenco vê o aviso no Meu time e pode vendê-lo; ele não pontua mais.
 - **Adversário da rodada**: no mercado, na troca de jogador e na escalação, cada jogador mostra contra quem o clube dele joga na rodada (casa ou fora, dia e hora). Com o mercado aberto, vale a próxima rodada; com ele fechado, a rodada em andamento.
 - **Pontuação**: valores padrão do Fantasy Premier League (gol, assistência, jogo sem sofrer gol, defesas, cartões, gol contra etc.). Tudo é configurável em **Admin → Pontuação**, com botão para recalcular tudo.
 - Informação que a fonte não fornece aparece como **"Não informado"**. Nada é inventado ou simulado.

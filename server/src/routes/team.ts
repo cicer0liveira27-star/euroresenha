@@ -7,6 +7,7 @@ import { buy, GameError, sanitizeBench, sell, sellAll, validateLineup } from '..
 import { getGameConfig } from '../services/gameConfig.js';
 import { priceAfterRound } from '../scoring/engine.js';
 import { DEFAULT_KIT, KIT_COLLARS, KIT_PATTERNS, KIT_SPONSORS } from '../config/kit.js';
+import { isActiveLeague } from '../config/leagues.js';
 import { currentRodada, isMarketOpen, nextOpenRodada, pointsByPlayer, scheduledMarketOpening, withOpponents } from '../services/rodadas.js';
 import { rodadaView, visibleRodada } from '../services/teamView.js';
 
@@ -50,6 +51,7 @@ r.post('/coach/:coachId', ah(async (req, res) => {
   if (!/^[a-f0-9]{24}$/.test(req.params.coachId)) throw new GameError('Técnico inválido.');
   const coach = await Coach.findById(req.params.coachId).lean();
   if (!coach || !coach.active) throw new GameError('Técnico não encontrado.', 404);
+  if (!isActiveLeague(coach.leagueKey)) throw new GameError('A liga deste técnico saiu do EuroResenha.');
   const old = (team as any).coach ? await Coach.findById((team as any).coach).select('price').lean() : null;
   const refund = old?.price ?? 0;
   const budget = Math.round(((team.budget ?? 0) + refund - (coach.price ?? 0)) * 10) / 10;
@@ -110,7 +112,8 @@ r.get('/', ah(async (req, res) => {
   const rodadaAoVivo = vr && vr.status === 'fechada' ? await rodadaView(team._id, vr) : null;
   const money = await moneyView(team, squad, (coach as any)?.price ?? 0, vr, cfg.pricing);
   const opening = await scheduledMarketOpening();
-  const withOpp = await withOpponents([...squad, ...benchPlayers]);
+  // leagueRemoved: jogador de liga que saiu do jogo (Bundesliga/Ligue 1): não pontua mais, só dá para vender
+  const withOpp = (await withOpponents([...squad, ...benchPlayers])).map((p: any) => ({ ...p, leagueRemoved: !isActiveLeague(p.leagueKey) }));
   res.json({ team, squad: withOpp.slice(0, squad.length), benchPlayers: withOpp.slice(squad.length), coach, rodadaAoVivo, validation, marketOpen: await isMarketOpen(), marketOpensAt: opening?.at ?? null, currentRodada: rodada, nextRodada: await nextOpenRodada(), live, liveInfo, subs, livePoints, squadValue, money });
 }));
 
