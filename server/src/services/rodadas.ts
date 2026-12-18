@@ -95,6 +95,25 @@ export async function pointsByPlayer(start: Date, end: Date, playerIds: unknown[
   return new Map(rows.map((r) => [String(r._id), { points: Math.round(r.points * 10) / 10, games: r.games, played: r.played as number }]));
 }
 
+/**
+ * Time com mercado reaberto só para ele (admin): a cada alteração, a escalação salva da rodada
+ * em andamento passa a ser a atual do time.
+ */
+export async function refreshTeamSnapshot(teamId: unknown) {
+  const now = new Date();
+  const rodada = await Rodada.findOne({ status: 'fechada', lockAt: { $lte: now }, end: { $gte: now } }).sort({ number: -1 });
+  const t = await FantasyTeam.findById(teamId);
+  if (!rodada || !t) return;
+  const cfg = await getGameConfig();
+  const check = await validateLineup(t, cfg);
+  if (!check.ok) return;
+  await LineupSnapshot.updateOne(
+    { team: t._id, rodada: rodada._id },
+    { $set: { rodadaNumber: rodada.number, formation: t.formation, starters: t.starters, captain: t.captain, bench: t.bench ?? {}, luxury: (t as any).luxury ?? null, coach: (t as any).coach ?? null } },
+    { upsert: true },
+  );
+}
+
 async function freeze(rodada: InstanceType<typeof Rodada>) {
   const cfg = await getGameConfig();
   const teams = await FantasyTeam.find();

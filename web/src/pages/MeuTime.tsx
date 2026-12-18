@@ -197,7 +197,7 @@ export default function MeuTime() {
         <Crest crest={team.crest} size={64} />
         <Link to="/perfil" title="Editar camisa" className="transition-transform hover:-rotate-3 hover:scale-105"><Kit kit={team.kit} size={60} badge={team.crest?.initials} /></Link>
         <div className="flex-1"><h1 className="h-display text-4xl">{team.name}</h1>
-          <p className="text-sm text-mute">{marketOpen ? `Mercado aberto${data.nextRodada?.lockAt ? ` · fecha ${dt(data.nextRodada.lockAt)}` : ''}` : data.marketOpensAt ? `Mercado fechado · abre ${dt(data.marketOpensAt)}` : 'Mercado fechado — rodada em andamento'}</p></div>
+          <p className="text-sm text-mute">{marketOpen ? (data.marketOpenUntil ? `Mercado reaberto para você até ${dt(data.marketOpenUntil)}` : `Mercado aberto${data.nextRodada?.lockAt ? ` · fecha ${dt(data.nextRodada.lockAt)}` : ''}`) : data.marketOpensAt ? `Mercado fechado · abre ${dt(data.marketOpensAt)}` : 'Mercado fechado — rodada em andamento'}</p></div>
         <div className="flex flex-wrap gap-2">
           <SellAllButton squad={squad} coach={data.coach} marketOpen={marketOpen} onDone={(t) => { toast.ok(t); reload(); }} onError={toast.err} />
           <Link to="/mercado" className="btn-primary">Ir ao mercado</Link>

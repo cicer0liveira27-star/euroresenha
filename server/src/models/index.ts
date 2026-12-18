@@ -260,6 +260,7 @@ const fantasyTeamSchema = new Schema(
     luxury: { type: String, enum: ['GOL', 'ZAG', 'LAT', 'MEI', 'ATA', null] }, // posição do reserva de luxo
     coach: { type: Schema.Types.ObjectId, ref: 'Coach' },
     bench: { GOL: { type: Schema.Types.ObjectId, ref: 'Player' }, ZAG: { type: Schema.Types.ObjectId, ref: 'Player' }, LAT: { type: Schema.Types.ObjectId, ref: 'Player' }, MEI: { type: Schema.Types.ObjectId, ref: 'Player' }, ATA: { type: Schema.Types.ObjectId, ref: 'Player' } }, // reservas: 1 por posição
+    marketOpenUntil: Date, // mercado reaberto só para este time pelo admin, até este horário
     lineupValid: { type: Boolean, default: false }, // escalação passou na validação completa ao ser salva
     totalPoints: { type: Number, default: 0 },
     // quanto o elenco comprado valorizou/desvalorizou no encerramento da última rodada

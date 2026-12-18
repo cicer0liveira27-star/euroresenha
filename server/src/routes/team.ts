@@ -3,12 +3,13 @@ import { z } from 'zod';
 import { Coach, FantasyTeam, LineupSnapshot, Player, Transaction } from '../models/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ah, parse } from '../middleware/errors.js';
+import { background } from '../utils/background.js';
 import { buy, GameError, sanitizeBench, sell, sellAll, validateLineup } from '../services/fantasy.js';
 import { getGameConfig } from '../services/gameConfig.js';
 import { priceAfterRound } from '../scoring/engine.js';
 import { DEFAULT_KIT, KIT_COLLARS, KIT_PATTERNS, KIT_SPONSORS } from '../config/kit.js';
 import { isActiveLeague } from '../config/leagues.js';
-import { currentRodada, isMarketOpen, nextOpenRodada, pointsByPlayer, scheduledMarketOpening, withOpponents } from '../services/rodadas.js';
+import { currentRodada, isMarketOpen, refreshTeamSnapshot, nextOpenRodada, pointsByPlayer, scheduledMarketOpening, withOpponents } from '../services/rodadas.js';
 import { rodadaView, visibleRodada } from '../services/teamView.js';
 
 const r = Router();
@@ -39,13 +40,21 @@ async function requireTeam(userId: string) {
   if (!t) throw new GameError('Crie seu time primeiro.', 404);
   return t;
 }
-async function requireOpenMarket() {
-  if (!(await isMarketOpen())) throw new GameError('Mercado fechado: a rodada está em andamento.', 423);
+/** Mercado reaberto só para este time pelo admin (até `marketOpenUntil`). */
+function teamWindowOpen(team: any) {
+  return !!team?.marketOpenUntil && new Date(team.marketOpenUntil) > new Date();
+}
+async function requireOpenMarket(req: any, res: any) {
+  if (await isMarketOpen()) return;
+  const team = await myTeam(req.user!.id);
+  if (!teamWindowOpen(team)) throw new GameError('Mercado fechado: a rodada está em andamento.', 423);
+  // janela só deste time: depois de salvar, a escalação da rodada em andamento passa a ser a nova
+  res.on('finish', () => { if (res.statusCode < 400) background(refreshTeamSnapshot(team!._id).catch((e) => console.error('[janela]', e))); });
 }
 
 /** Técnico: contratar (troca o atual e devolve o valor dele ao saldo) e dispensar. */
 r.post('/coach/:coachId', ah(async (req, res) => {
-  await requireOpenMarket();
+  await requireOpenMarket(req, res);
   const team = await myTeam(req.user!.id);
   if (!team) throw new GameError('Crie seu time primeiro.', 404);
   if (!/^[a-f0-9]{24}$/.test(req.params.coachId)) throw new GameError('Técnico inválido.');
@@ -62,7 +71,7 @@ r.post('/coach/:coachId', ah(async (req, res) => {
   res.json({ team });
 }));
 r.delete('/coach', ah(async (req, res) => {
-  await requireOpenMarket();
+  await requireOpenMarket(req, res);
   const team = await myTeam(req.user!.id);
   if (!team) throw new GameError('Crie seu time primeiro.', 404);
   const old = (team as any).coach ? await Coach.findById((team as any).coach).select('price').lean() : null;
@@ -114,7 +123,7 @@ r.get('/', ah(async (req, res) => {
   const opening = await scheduledMarketOpening();
   // leagueRemoved: jogador de liga que saiu do jogo (Bundesliga/Ligue 1): não pontua mais, só dá para vender
   const withOpp = (await withOpponents([...squad, ...benchPlayers])).map((p: any) => ({ ...p, leagueRemoved: !isActiveLeague(p.leagueKey) }));
-  res.json({ team, squad: withOpp.slice(0, squad.length), benchPlayers: withOpp.slice(squad.length), coach, rodadaAoVivo, validation, marketOpen: await isMarketOpen(), marketOpensAt: opening?.at ?? null, currentRodada: rodada, nextRodada: await nextOpenRodada(), live, liveInfo, subs, livePoints, squadValue, money });
+  res.json({ team, squad: withOpp.slice(0, squad.length), benchPlayers: withOpp.slice(squad.length), coach, rodadaAoVivo, validation, marketOpen: (await isMarketOpen()) || teamWindowOpen(team), marketOpenUntil: teamWindowOpen(team) ? (team as any).marketOpenUntil : null, marketOpensAt: opening?.at ?? null, currentRodada: rodada, nextRodada: await nextOpenRodada(), live, liveInfo, subs, livePoints, squadValue, money });
 }));
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -198,26 +207,26 @@ r.patch('/', ah(async (req, res) => {
 }));
 
 r.post('/buy/:playerId', ah(async (req, res) => {
-  await requireOpenMarket();
+  await requireOpenMarket(req, res);
   const team = await requireTeam(req.user!.id);
   res.json({ team: await buy(team, req.params.playerId, await getGameConfig()) });
 }));
 
 /** Vende o time todo (elenco + técnico) para remontar mais rápido. */
 r.post('/sell-all', ah(async (req, res) => {
-  await requireOpenMarket();
+  await requireOpenMarket(req, res);
   const team = await requireTeam(req.user!.id);
   res.json(await sellAll(team));
 }));
 
 r.post('/sell/:playerId', ah(async (req, res) => {
-  await requireOpenMarket();
+  await requireOpenMarket(req, res);
   const team = await requireTeam(req.user!.id);
   res.json({ team: await sell(team, req.params.playerId) });
 }));
 
 r.put('/lineup', ah(async (req, res) => {
-  await requireOpenMarket();
+  await requireOpenMarket(req, res);
   const body = parse(
     z.object({
       formation: z.string(),
