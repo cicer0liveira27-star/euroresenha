@@ -125,7 +125,9 @@ export async function refreshGoalApiLive(rodada: { start?: Date | null; end?: Da
         // leitura final feita; a Highlightly ainda passa para completar as faltas sofridas e fecha o jogo
         m.goalFinalReadAt = new Date();
         m.statsSource = 'goal-api';
-        if (!m.externalIds?.highlightly) { m.statsStatus = 'ok'; m.statsSyncedAt = new Date(); }
+        // fecha já (substituições e valorização andam); a Highlightly, quando o admin apertar, só completa as faltas sofridas
+        m.statsStatus = 'ok'; m.statsSyncedAt = new Date();
+        if (m.externalIds?.highlightly) m.fsPending = true;
         inc('jogosFechados');
       }
       await m.save();

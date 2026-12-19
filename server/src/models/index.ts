@@ -124,6 +124,7 @@ const matchSchema = new Schema(
     afPlayersReadAt: Date,
     afFinalReadAt: Date,
     goalFinalReadAt: Date, // leitura final na GOAL API
+    fsPending: Boolean, // fechado pela GOAL API; falta a Highlightly completar as faltas sofridas (manual)
     goalStatsReadAt: Date,
     goalEventsScore: String, // placar quando os gols foram lidos pela última vez // leitura final (jogadores) depois do apito na API-Football // última leitura da estatística de jogadores na API-Football
   },

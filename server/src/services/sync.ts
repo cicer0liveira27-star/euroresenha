@@ -202,8 +202,8 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
     await run.start();
     const cfg = await getGameConfig();
     const touchedPlayers = new Set<string>();
-    if (!liveMatchIds && trigger === 'manual') {
-      // botão do admin: guarda 2 leituras para cada jogo da rodada que ainda vai acabar hoje
+    if (false as boolean) {
+      // (desligado: com a Highlightly só manual, não há leitura automática a proteger)
       const dayEnd = new Date(); dayEnd.setUTCHours(23, 59, 59, 999);
       const toFinish = await Match.countDocuments(countingMatches({ kickoff: { $gte: new Date(Date.now() - 3 * 3600000), $lte: dayEnd }, statsStatus: 'pendente' }));
       const left = (env.HIGHLIGHTLY_DAILY_LIMIT ?? 100) - (await usageToday('highlightly'));
@@ -213,7 +213,7 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
       // parcial: jogos em andamento escolhidos por quem chamou; final: encerrados ainda sem estatística
       const pending = liveMatchIds
         ? await Match.find({ _id: { $in: liveMatchIds }, 'externalIds.highlightly': { $exists: true } })
-        : await Match.find(countingMatches({ status: 'encerrado', statsStatus: 'pendente', 'externalIds.highlightly': { $exists: true }, kickoff: { $gte: await statsSince() } }))
+        : await Match.find(countingMatches({ status: 'encerrado', $or: [{ statsStatus: 'pendente' }, { fsPending: true }], 'externalIds.highlightly': { $exists: true }, kickoff: { $gte: await statsSince() } }))
             .sort({ kickoff: -1 })
             .limit(maxMatches);
       for (const match of pending) {
@@ -306,6 +306,7 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
             match.set('liveReadAt', new Date());
           } else {
             match.statsStatus = 'ok';
+            (match as any).fsPending = undefined;
             match.statsSyncedAt = new Date();
           }
           await match.save();
@@ -523,7 +524,8 @@ export async function runDailyBudget(trigger: Trigger = 'automatico') {
     }
   };
   if (env.FOOTBALL_DATA_API_KEY) await safe(() => syncCalendar(trigger));
-  if (env.HIGHLIGHTLY_API_KEY) {
+  // Highlightly só roda quando o admin aperta (pedido do dono): nada automático gasta a cota
+  if (env.HIGHLIGHTLY_API_KEY && trigger === 'manual') {
     const lastMatches = await SyncLog.findOne({ operation: 'partidas-estatisticas', status: { $in: ['ok', 'parcial'] } }).sort({ createdAt: -1 });
     const stale = !lastMatches || Date.now() - lastMatches.createdAt!.getTime() > 2 * 24 * 3600 * 1000;
     if (stale) await safe(() => syncStatsMatches(trigger));
@@ -594,7 +596,7 @@ export async function refreshLiveRodada() {
   }
   const win = { kickoff: { $gte: rodada.start, $lte: rodada.end } };
   const pending = await Match.countDocuments(countingMatches({ ...win, status: 'encerrado', statsStatus: 'pendente' }));
-  if (pending > 0) out.estatisticas = await syncMatchStats('automatico', 5).catch((e) => String(e));
+  // Highlightly: só manual (botões do Admin)
   // Parcial com o jogo rolando, dentro da cota grátis: até 3 leituras por jogo, sempre guardando 2 leituras por jogo que ainda vai terminar hoje (box-score + gols contra).
   const limit = env.HIGHLIGHTLY_DAILY_LIMIT ?? 100;
   const used = await usageToday('highlightly');
@@ -611,7 +613,7 @@ export async function refreshLiveRodada() {
       return (reads === 0 && mins >= 30) || (reads === 1 && mins >= 70 && since >= 20) || (reads === 2 && mins >= 100 && since >= 20);
     }).sort((a: any, b: any) => (a.liveReads ?? 0) - (b.liveReads ?? 0));
     const pick = due.slice(0, Math.max(0, budget)).map((m) => m._id);
-    if (pick.length) out.parcial = await syncMatchStats('automatico', pick.length, false, pick).catch((e) => String(e));
+    void pick; // leituras parciais da Highlightly desligadas: só manual
   }
   return out;
 }
