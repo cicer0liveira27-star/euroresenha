@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type PointerEvent, type ReactNode } from 'react';
 import { Inbox, type LucideIcon } from 'lucide-react';
 import { NI, POS_COLOR, STATUS_COLOR, STATUS_LABEL } from '../lib/format';
 
@@ -55,16 +55,26 @@ export function Toast({ msg }: { msg: { text: string; kind: 'ok' | 'err' } | nul
   );
 }
 
-export function Stat({ label, value, accent, icon: Icon, hint }: { label: string; value: ReactNode; accent?: boolean; icon?: LucideIcon; hint?: ReactNode }) {
+/** Inclina o cartão de leve na direção do ponteiro. */
+const inclina = {
+  onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    const r = e.currentTarget.getBoundingClientRect(), s = e.currentTarget.style;
+    s.setProperty('--ry', `${((e.clientX - r.left) / r.width - 0.5) * 7}deg`); s.setProperty('--rx', `${(0.5 - (e.clientY - r.top) / r.height) * 7}deg`);
+  },
+  onPointerLeave: (e: PointerEvent<HTMLDivElement>) => { e.currentTarget.style.removeProperty('--rx'); e.currentTarget.style.removeProperty('--ry'); },
+};
+
+export function Stat({ label, value, accent, icon: Icon, hint, destaque, children }: { label: string; value: ReactNode; accent?: boolean; icon?: LucideIcon; hint?: ReactNode; destaque?: boolean; children?: ReactNode }) {
   return (
-    <div className={`card relative overflow-hidden p-4 ${accent ? 'border-flood/25' : ''}`}>
-      {accent && <div aria-hidden className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-flood/10 blur-2xl" />}
+    <div {...inclina} className={`stat3d flex flex-col rounded-[22px] border p-4 ${accent ? 'stat3d-cor border-flood/35' : 'border-white/8'} ${destaque ? 'stat3d-destaque' : ''}`}>
       <div className="flex items-start justify-between gap-2">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-mute">{label}</div>
-        {Icon && <div className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border ${accent ? 'border-flood/30 bg-flood/10 text-flood' : 'border-white/8 bg-white/4 text-mute'}`}><Icon className="h-4 w-4" strokeWidth={2} /></div>}
+        <div className={`text-sm font-semibold ${accent ? 'text-chalk' : 'text-mute'}`}>{label}</div>
+        {Icon && <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${accent ? 'bg-flood text-pitch-950' : 'bg-white/6 text-chalk'}`}><Icon className="h-[18px] w-[18px]" strokeWidth={2} /></div>}
       </div>
-      <div className={`h-display mt-1 text-3xl tabular-nums ${accent ? 'text-flood' : ''}`}>{value}</div>
-      {hint && <div className="mt-0.5 text-[11px] text-mute">{hint}</div>}
+      <div className={`h-display mt-2 leading-none tabular-nums ${destaque ? 'text-6xl md:text-7xl' : 'text-3xl'} ${accent ? 'text-flood' : ''}`}>{value}</div>
+      {children}
+      {hint && <div className="mt-auto pt-2 text-[13px] text-mute">{hint}</div>}
     </div>
   );
 }

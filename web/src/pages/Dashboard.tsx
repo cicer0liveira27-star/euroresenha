@@ -55,11 +55,17 @@ export default function Dashboard() {
           <Link to="/meu-time" className="btn-primary">Criar meu time<ArrowRight className="h-4 w-4" /></Link>
         </div>
       ) : (
-        <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Stat label="Pontos totais" value={pts(team.totalPoints)} icon={Trophy} accent />
+        <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-[1.7fr_1fr_1fr]">
+          <div className="col-span-2 grid md:col-span-1 md:row-span-2">
+            <Stat destaque accent label="Pontos totais" value={pts(team.totalPoints)} icon={Trophy} />
+          </div>
           <Stat label="Rodada atual" value={mine.livePoints != null ? pts(mine.livePoints) : '—'} icon={Activity} hint={mine.livePoints != null ? 'Parcial ao vivo' : 'Sem jogos em andamento'} />
           <Stat label="Saldo" value={cr(team.budget)} icon={Wallet} />
-          <Stat label="Elenco" value={`${team.squad.length}/${meta?.rules?.squad?.maxPlayers ?? 15}`} icon={Users} />
+          <div className="col-span-2 grid">
+            <Stat label="Elenco" value={`${team.squad.length}/${meta?.rules?.squad?.maxPlayers ?? 15}`} icon={Users}>
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/8"><div className="h-full rounded-full bg-flood" style={{ width: `${Math.min(100, (team.squad.length / (meta?.rules?.squad?.maxPlayers ?? 15)) * 100)}%` }} /></div>
+            </Stat>
+          </div>
         </div>
       )}
 
@@ -84,8 +90,27 @@ export function MatchList({ items, empty }: { items: any[] | null; empty: string
   if (!items) return <Loading />;
   if (!items.length) return <Empty title={empty} />;
   return (
-    <div className="card divide-y divide-white/6">
-      {items.map((m) => <MatchRow key={m._id} m={m} />)}
+    <div className="grid gap-2.5 sm:grid-cols-2">
+      {items.map((m) => <MatchCard key={m._id} m={m} />)}
+    </div>
+  );
+}
+
+function MatchCard({ m }: { m: any }) {
+  const placar = (m.status === 'encerrado' || m.status === 'ao_vivo') && m.score;
+  return (
+    <div className={`rounded-[20px] border p-3.5 ${m.status === 'ao_vivo' ? 'border-coral/50 bg-coral/8' : 'border-white/8 bg-linear-to-br from-pitch-800 to-pitch-900'}`}>
+      <div className="mb-3 flex items-center justify-between gap-2 text-[13px] text-mute">
+        <span>{LEAGUE_FLAG[m.leagueKey]} {dt(m.kickoff, { day: '2-digit', month: '2-digit' })}</span>
+        <span className={m.status === 'ao_vivo' ? 'font-bold text-coral' : ''}>{m.status === 'ao_vivo' ? 'Ao vivo' : m.status === 'encerrado' ? 'Encerrado' : time(m.kickoff)}</span>
+      </div>
+      {([['home', m.home], ['away', m.away]] as const).map(([lado, c]) => (
+        <div key={lado} className="flex min-h-9 items-center gap-2.5 text-[15px] font-semibold">
+          <Img src={c?.crest} alt="" className="h-7 w-7 shrink-0 bg-transparent object-contain" fallback=" " />
+          <span className="min-w-0 flex-1 truncate">{c?.shortName ?? c?.name ?? NI}</span>
+          {placar && <span className="h-display text-2xl">{m.score[lado]}</span>}
+        </div>
+      ))}
     </div>
   );
 }
