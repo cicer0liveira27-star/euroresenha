@@ -12,6 +12,7 @@ import { applyPosition } from './positions.js';
 import { notifyMatchEvents } from './push.js';
 import { refreshApiFootballLive } from './liveEvents.js';
 import { refreshGoalApiLive } from './goalLive.js';
+import { completeFromHighlightly } from '../providers/goalApi.js';
 import { nameSimilarity, normalizeName } from '../utils/names.js';
 import { recomputePlayerSeason, ensureInitialPrices, expireInjuries } from './players.js';
 import { rebuildRodadas } from './rodadas.js';
@@ -241,13 +242,15 @@ export async function syncMatchStats(trigger: Trigger = 'manual', maxMatches = 4
               // (titular, 85+ min) recebe os gols sofridos pelo time
               const gc = line.goalsConceded != null && line.goalsConceded > 0 ? line.goalsConceded : line.started && line.minutes >= 85 && conceded != null ? conceded : line.goalsConceded;
               // Jogo já lido por completo na GOAL API: a Highlightly só completa as faltas sofridas
+              // e os cartões do fim do jogo que a GOAL API tenha perdido
               // (que a GOAL API não informa); o resto fica como veio de lá.
               if ((match as any).goalFinalReadAt) {
                 const cur: any = await PlayerMatchStat.findOne({ player: player._id, match: match._id, provisional: false }).lean();
                 if (cur) {
-                  const merged = { ...cur, foulsSuffered: line.foulsSuffered ?? cur.foulsSuffered };
+                  const extra = completeFromHighlightly(cur, line);
+                  const merged = { ...cur, ...extra };
                   const sc = scoreLine(merged, cfg.scoring);
-                  await PlayerMatchStat.updateOne({ _id: cur._id }, { $set: { foulsSuffered: merged.foulsSuffered, points: sc.points, breakdown: sc.breakdown } });
+                  await PlayerMatchStat.updateOne({ _id: cur._id }, { $set: { ...extra, points: sc.points, breakdown: sc.breakdown } });
                   run.inc('linhasCompletadas');
                   continue;
                 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { goalConceded, goalPlayerLines, ownGoals } from '../src/providers/goalApi.js';
+import { completeFromHighlightly, goalConceded, goalPlayerLines, goalStatsComplete, ownGoals } from '../src/providers/goalApi.js';
 import { scoreLine } from '../src/scoring/engine.js';
 import { DEFAULT_SCORING } from '../src/scoring/defaults.js';
 
@@ -39,5 +39,19 @@ describe('GOAL API', () => {
     expect(gusto.goalsConceded).toBe(1); // só o gol dos 84
     const pts = scoreLine({ ...dias, position: 'ZAG' } as any, DEFAULT_SCORING);
     expect(pts.breakdown.map((b) => b.rule)).toEqual(expect.arrayContaining(['tackle', 'foulCommitted', 'foulSuffered', 'shotPost']));
+  });
+  it('estatística parada aos 87 min não fecha o jogo logo após o apito', () => {
+    expect(goalStatsComplete(87, 138)).toBe(false); // Deportivo 0x3 Real Madrid (20/12)
+    expect(goalStatsComplete(90, 115)).toBe(true);
+    expect(goalStatsComplete(87, 205)).toBe(true); // a fonte travou: fecha antes das 4h
+    expect(goalStatsComplete(70, 230)).toBe(false);
+  });
+  it('Highlightly acrescenta o cartão que faltou e nunca retira', () => {
+    const mbappe = { position: 'ATA', minutes: 87, goals: 2, assists: 1, shotsTotal: 5, shotsOnTarget: 4, shotsOffTarget: 1, foulsCommitted: 3, foulsSuffered: 0, offsides: 2, yellow: 0, red: 0 };
+    const before = scoreLine(mbappe as any, DEFAULT_SCORING);
+    const after = scoreLine({ ...mbappe, ...completeFromHighlightly(mbappe, { foulsSuffered: 0, yellow: 1, red: 0 }) } as any, DEFAULT_SCORING);
+    expect(before.points).toBe(23.1);
+    expect(after.points).toBe(22.1);
+    expect(completeFromHighlightly({ yellow: 1, red: 0 }, { yellow: 0, red: 0 })).toMatchObject({ yellow: 1 });
   });
 });

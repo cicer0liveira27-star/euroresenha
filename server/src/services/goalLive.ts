@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
 import { Match, Player, PlayerMatchStat, SyncLog } from '../models/index.js';
 import { isActiveLeague } from '../config/leagues.js';
-import { GOAL_LEAGUES, GoalApi, eventTally, goalPlayerLines, type GoalFixture } from '../providers/goalApi.js';
+import { GOAL_LEAGUES, GoalApi, eventTally, goalPlayerLines, goalStatsComplete, type GoalFixture } from '../providers/goalApi.js';
 import { usageToday } from '../providers/http.js';
 import { scoreLine } from '../scoring/engine.js';
 import { getGameConfig } from './gameConfig.js';
@@ -30,7 +30,7 @@ export async function refreshGoalApiLive(rodada: { start?: Date | null; end?: Da
   }).populate('home away', 'name shortName tla');
   // em jogo (ou começou há < 2h15) e encerrados sem leitura final
   // A estatística de jogador da GOAL API às vezes atrasa: o jogo só fecha quando ela chega ao fim
-  // (algum jogador com 85+ min); até 4h depois do início continua sendo lido.
+  // (algum jogador com 90+ min; 85+ se ela travar); até 4h depois do início continua sendo lido.
   const live = matches.filter((m: any) => !m.goalFinalReadAt && (m.status === 'ao_vivo' || (now - m.kickoff.getTime() < 240 * 60000 && now >= m.kickoff.getTime())));
   const finals = live.filter((m: any) => m.status === 'encerrado' && now - m.kickoff.getTime() >= 110 * 60000);
   if (!live.length && !finals.length) return null;
@@ -79,8 +79,8 @@ export async function refreshGoalApiLive(rodada: { start?: Date | null; end?: Da
       const events = await api.events(id);
       const maxMin = Math.max(0, ...[...stats.home, ...stats.away].map((p) => Number(p.minutesPlayed) || 0));
       if (!stats.home.length && !stats.away.length) inc('jogosSemEstatisticaAinda');
-      const complete = maxMin >= 85;
       const t = (now - m.kickoff.getTime()) / 60000;
+      const complete = goalStatsComplete(maxMin, t);
       const elapsed = Math.min(120, Math.max(1, t <= 47 ? t : t <= 62 ? 45 : t - 15)); // desconta o intervalo
       const lines = goalPlayerLines(stats, events, elapsed);
       for (const l of lines) {

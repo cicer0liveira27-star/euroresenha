@@ -163,3 +163,22 @@ export function eventTally(events: GoalEvent[]) {
   }
   return [...out.values()];
 }
+
+/**
+ * A estatística de jogador já é a do fim do jogo? A GOAL API às vezes para uns minutos antes do apito
+ * (ex.: 87') e perde os cartões do fim, então o normal é esperar alguém com 90+. Se ela não passar de
+ * 85–89 até 3h20 depois do início, aceita assim mesmo; a Highlightly completa os cartões que faltarem.
+ */
+export function goalStatsComplete(maxMinutes: number, minutesSinceKickoff: number) {
+  return maxMinutes >= 90 || (maxMinutes >= 85 && minutesSinceKickoff >= 200);
+}
+
+type Extra = { foulsSuffered?: number | null; yellow?: number | null; red?: number | null; secondYellow?: number | null };
+/**
+ * O que a Highlightly completa numa linha já fechada pela GOAL API: faltas sofridas (que a GOAL API não
+ * informa) e cartões que faltaram. Cartão só é acrescentado, nunca retirado.
+ */
+export function completeFromHighlightly(cur: Extra, hl: Extra) {
+  const max = (k: 'yellow' | 'red' | 'secondYellow') => Math.max(cur[k] ?? 0, hl[k] ?? 0);
+  return { foulsSuffered: hl.foulsSuffered ?? cur.foulsSuffered, yellow: max('yellow'), red: max('red'), secondYellow: max('secondYellow') };
+}
