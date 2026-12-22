@@ -171,6 +171,40 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
       return { times: out };
     },
   },
+  {
+    // Rodada 16: escalação do RealMatismo informada pelo dono do jogo (print do app): 4-3-3,
+    // capitão Nico Paz. Só grava se achar os 11 jogadores sem dúvida (nome + clube).
+    key: '2026-12-21-rodada16-realmatismo-print',
+    run: async () => {
+      const r = await Rodada.findOne({ number: 16 });
+      const t = await FantasyTeam.findOne({ name: /^\s*real\s*matismo\s*$/i });
+      if (!r || !t) return { skipped: !r ? 'sem rodada' : 'time não encontrado' };
+      const want: [RegExp, RegExp][] = [
+        [/haaland/, /manchester city/i], [/esposito/, /inter/i], [/mbapp/, /real madrid/i],
+        [/bruno fernandes/, /manchester united/i], [/\bpaz\b/, /como/i], [/wirtz/, /liverpool/i],
+        [/cancelo/, /barcelona/i], [/gu[eé]hi|guehi/, /manchester city/i], [/struijk/, /brighton/i],
+        [/robertson/, /tottenham/i], [/unai simon|simon/, /athletic/i],
+      ];
+      const ids: string[] = [];
+      const faltando: string[] = [];
+      for (const [n, c] of want) {
+        const found = (await Player.find({ normName: n }).populate('club', 'name').select('name club').lean()).filter((p: any) => c.test(p.club?.name ?? ''));
+        if (found.length !== 1) { faltando.push(`${n.source} (${found.length})`); continue; }
+        ids.push(String(found[0]._id));
+      }
+      if (faltando.length) return { skipped: 'jogadores não encontrados', faltando };
+      const antes = await LineupSnapshot.findOne({ team: t._id, rodada: r._id }).select('starters captain formation').lean();
+      const igual = !!antes && antes.starters.map(String).sort().join() === [...ids].sort().join() && String(antes.captain) === ids[4];
+      await LineupSnapshot.updateOne(
+        { team: t._id, rodada: r._id },
+        { $set: { rodadaNumber: 16, formation: '4-3-3', starters: ids, captain: ids[4] }, $setOnInsert: { bench: t.bench ?? {}, luxury: (t as any).luxury ?? null, coach: (t as any).coach ?? null } },
+        { upsert: true },
+      );
+      await processRodadas();
+      const depois = await LineupSnapshot.findOne({ team: t._id, rodada: r._id }).select('points').lean();
+      return { jaEstavaIgual: igual, pontos: depois?.points };
+    },
+  },
 ];
 
 let done: Promise<void> | null = null;
