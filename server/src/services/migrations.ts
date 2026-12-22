@@ -1,5 +1,7 @@
 import { GameConfig, Migration, Player } from '../models/index.js';
-import { setRodadaLock } from './rodadas.js';
+import { processRodadas, setRodadaLock } from './rodadas.js';
+import { Match, Rodada } from '../models/index.js';
+import { countingMatches } from '../config/leagues.js';
 import { DEFAULT_SCORING } from '../scoring/defaults.js';
 import { rescoreAll } from './players.js';
 import { background } from '../utils/background.js';
@@ -91,6 +93,27 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
         { normName: { $in: ['xavi espart', 'pedro gonzalez lopez', 'lamine yamal'] } },
         { $set: { status: 'lesionado', statusLocked: true, statusNote: 'Lesionado (informado pelo admin)' }, $unset: { statusUntil: 1 } },
       ),
+  },
+  {
+    // 21/12 21:30: o fechamento do mercado da rodada 16 foi trocado para 22:00 de hoje, com a rodada
+    // quase no fim. Isso reabriu a rodada, apagou as escalações dela e passou o início para 22:00
+    // (nenhum jogo contava). Volta o início para terça 15/12 e o fechamento para o 1º jogo da semana;
+    // as escalações são refeitas a partir dos times (o mercado esteve fechado a semana toda) e a
+    // rodada é pontuada de novo com as estatísticas, que não foram apagadas.
+    key: '2026-12-21-restaura-rodada16',
+    run: async () => {
+      const r = await Rodada.findOne({ number: 16 });
+      if (!r || r.status !== 'aberta' || r.start < new Date('2026-12-20T00:00:00Z')) return { skipped: r?.status ?? 'sem rodada' };
+      const start = new Date('2026-12-15T03:00:00.000Z');
+      const first = await Match.findOne(countingMatches({ kickoff: { $gte: start, $lte: r.end }, status: { $nin: ['adiado', 'cancelado'] } })).sort({ kickoff: 1 }).select('kickoff').lean();
+      r.start = start;
+      r.lockAt = first?.kickoff ?? start;
+      r.manual = true;
+      await r.save();
+      await processRodadas(); // congela as escalações atuais e pontua a parcial
+      const after = await Rodada.findById(r._id).lean();
+      return { lockAt: r.lockAt, status: after?.status };
+    },
   },
 ];
 

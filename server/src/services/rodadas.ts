@@ -319,6 +319,11 @@ export async function setRodadaLock(number: number, lockAt: Date) {
   if (r.status === 'pontuada') throw new Error(`Rodada ${number} já foi pontuada.`);
   if (lockAt >= r.end) throw new Error('O fechamento precisa ser antes do fim da rodada.');
   const reopen = lockAt > new Date();
+  // rodada já em andamento com jogos disputados: reabrir apagaria as escalações e os pontos dela
+  if (reopen && r.status === 'fechada') {
+    const played = await Match.countDocuments({ kickoff: { $gte: r.start, $lte: new Date() }, status: { $in: ['encerrado', 'ao_vivo'] } });
+    if (played > 3) throw new Error(`A rodada ${number} já está em andamento (${played} jogos disputados). Reabrir apagaria as escalações e os pontos dela. Para liberar só alguns times, use a reabertura por time.`);
+  }
   r.lockAt = lockAt;
   r.start = lockAt;
   r.manual = true;
