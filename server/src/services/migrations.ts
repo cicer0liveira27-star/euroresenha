@@ -1,6 +1,6 @@
-import { GameConfig, Migration, Player } from '../models/index.js';
+import { GameConfig, Migration } from '../models/index.js';
 import { processRodadas, setRodadaLock } from './rodadas.js';
-import { Match, Rodada } from '../models/index.js';
+import { FantasyTeam, LineupSnapshot, Match, Player, Rodada, Transaction } from '../models/index.js';
 import { countingMatches } from '../config/leagues.js';
 import { DEFAULT_SCORING } from '../scoring/defaults.js';
 import { rescoreAll } from './players.js';
@@ -113,6 +113,62 @@ const MIGRATIONS: { key: string; run: () => Promise<unknown> }[] = [
       await processRodadas(); // congela as escalações atuais e pontua a parcial
       const after = await Rodada.findById(r._id).lean();
       return { lockAt: r.lockAt, status: after?.status };
+    },
+  },
+  {
+    // Rodada 16, continuação: entre 21:30 e 21:38 de 21/12 o mercado ficou aberto por engano e houve
+    // time que vendeu jogadores (ex.: Realmatismo). Na restauração esses times ficaram sem escalação.
+    // Refaz a escalação de cada um como estava às 21:30, desfazendo compras e vendas feitas depois.
+    key: '2026-12-21-rodada16-escalacoes-faltando',
+    run: async () => {
+      const r = await Rodada.findOne({ number: 16 });
+      if (!r || r.status !== 'fechada') return { skipped: r?.status ?? 'sem rodada' };
+      const cutoff = new Date('2026-12-22T00:30:00.000Z');
+      const r15 = await Rodada.findOne({ number: 15 }).select('_id').lean();
+      const done = new Set((await LineupSnapshot.find({ rodada: r._id }).select('team').lean()).map((x) => String(x.team)));
+      const out: { team: string; starters: number; vendasDesfeitas: number; comprasDesfeitas: number }[] = [];
+      for (const t of await FantasyTeam.find()) {
+        if (done.has(String(t._id))) continue;
+        const txs = await Transaction.find({ team: t._id, createdAt: { $gte: cutoff } }).sort({ createdAt: -1 }).lean();
+        const squad = new Set((t.squad ?? []).map(String));
+        let sold: string[] = [];
+        for (const x of txs) {
+          const id = String(x.player);
+          if (x.type === 'compra') squad.delete(id);
+          else { squad.add(id); sold.push(id); }
+        }
+        sold = [...new Set(sold)];
+        const prev = r15 ? await LineupSnapshot.findOne({ team: t._id, rodada: r15._id }).lean() : null;
+        const prevStarters = new Set((prev?.starters ?? []).map(String));
+        let starters = (t.starters ?? []).map(String).filter((id) => squad.has(id));
+        const formation = String(t.formation ?? prev?.formation ?? '4-3-3');
+        const [z, m, a] = formation.split('-').map(Number);
+        const players = await Player.find({ _id: { $in: [...squad] } }).select('position price').lean();
+        const pos = new Map(players.map((p) => [String(p._id), p.position as string]));
+        const price = new Map(players.map((p) => [String(p._id), p.price ?? 0]));
+        // vagas por posição: zagueiros e laterais dividem a linha de defesa (2 LAT quando a linha tem 4)
+        const need: Record<string, number> = { GOL: 1, ZAG: z >= 4 ? z - 2 : z, LAT: z >= 4 ? 2 : 0, MEI: m, ATA: a };
+        for (const id of starters) if (pos.get(id) && need[pos.get(id)!] > 0) need[pos.get(id)!]--;
+        const cands = [...sold, ...[...squad].filter((id) => !sold.includes(id))]
+          .filter((id) => !starters.includes(id))
+          .sort((x, y) => Number(prevStarters.has(y)) - Number(prevStarters.has(x)) || (price.get(y) ?? 0) - (price.get(x) ?? 0));
+        for (const id of cands) {
+          const p = pos.get(id);
+          if (p && need[p] > 0 && starters.length < 11) { starters.push(id); need[p]--; }
+        }
+        if (starters.length < 11) for (const id of cands) if (!starters.includes(id) && starters.length < 11) starters.push(id);
+        if (!starters.length) continue;
+        let captain = t.captain && starters.includes(String(t.captain)) ? String(t.captain) : prev?.captain && starters.includes(String(prev.captain)) ? String(prev.captain) : null;
+        captain ??= [...starters].sort((x, y) => (price.get(y) ?? 0) - (price.get(x) ?? 0))[0];
+        await LineupSnapshot.updateOne(
+          { team: t._id, rodada: r._id },
+          { $set: { rodadaNumber: 16, formation, starters, captain, bench: t.bench ?? {}, luxury: (t as any).luxury ?? null, coach: (t as any).coach ?? null } },
+          { upsert: true },
+        );
+        out.push({ team: t.name, starters: starters.length, vendasDesfeitas: txs.filter((x) => x.type === 'venda').length, comprasDesfeitas: txs.filter((x) => x.type === 'compra').length });
+      }
+      await processRodadas();
+      return { times: out };
     },
   },
 ];
